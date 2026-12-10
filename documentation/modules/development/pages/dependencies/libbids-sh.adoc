@@ -14,7 +14,7 @@ image:ROOT:generated/libbids-integration.svg[libBIDS.sh integration]
 Its central function, `libBIDSsh_parse_bids_to_table`, walks a BIDS dataset, reads file names and sidecars, and writes a TSV with columns:
 
 ----
-derivatives\tdatatype\tsubject\ttemplate\tsession\tcohort\tsample\ttask\ttracksys\tacquisition\tnucleus\tvolume\tceagent\ttracer\tstain\treconstruction\tdirection\trun\tmodality\techo\tflip\tinversion\tmtransfer\tpart\tprocessing\themisphere\tspace\tsplit\trecording\tchunk\tatlas\tsegmentation\tscale\tresolution\tdensity\tlabel\tdescription\tsuffix\textension\tpath
+derivatives\tdatatype\tsubject\ttemplate\tsession\tcohort\tsample\ttask\ttracksys\tacquisition\tnucleus\tvolume\tceagent\ttracer\tstain\treconstruction\tdirection\trun\tmodality\techo\tflip\tinversion\tmtransfer\tpart\tprocessing\themisphere\tspace\tsplit\trecording\tchunk\tatlas\tsegmentation\tscale\tresolution\tdensity\tlabel\tdescription\tfrom\tto\tmode\tsuffix\textension\tpath
 ----
 
 Each row represents one file.
@@ -53,12 +53,12 @@ The relevant declaration in `build.gradle` is:
 ----
 nextflowPlugin {
     dependencies {
-        implementation fileTree('libBIDS.sh') { include '*.sh' }
+        implementation fileTree('libBIDS.sh') { include 'libBIDS.sh' }
     }
 }
 ----
 
-The Gradle `nextflow-plugin` build plugin (version `1.0.0-beta.10`) copies all `*.sh` files from the `libBIDS.sh/` submodule directory into the `lib/` directory of the assembled plugin ZIP.
+The Gradle `nextflow-plugin` build plugin (version `1.0.0-beta.10`) copies `libBIDS.sh` from the `libBIDS.sh/` submodule directory into the `lib/` directory of the assembled plugin ZIP.
 When the plugin is installed under `~/.nextflow/plugins/nf-bids-\{version}/`, the shell script is available at:
 
 ----
@@ -156,12 +156,12 @@ The parser is invoked using the array form of `Process.execute()` to avoid strin
 [source,groovy]
 ----
 ['bash', '-c',
- 'set -euo pipefail && source "$1" && libBIDSsh_parse_bids_to_table "$2" > "$3"',
+ 'set -euo pipefail && source "$1" && libBIDSsh_parse_bids_to_table ${4:+"${@:4}"} -- "$2" > "$3"',
  'bash',                  // $0 — interpreter name
  scriptPath,              // $1 — sourced library
  bidsDir,                 // $2 — BIDS root
  outputFile.absolutePath  // $3 — output TSV
-]
+] + extraArgs
 ----
 
 `set -euo pipefail` ensures the bash subshell exits on any error, unset variable, or pipe failure.

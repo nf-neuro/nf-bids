@@ -11,6 +11,6 @@ asciidoc:
   attributes:
     plugin-version: '0.3.0'
     nextflow-min-version: '24.10.0'
-    libbids-sh-version: 'v3.0'
+    libbids-sh-version: 'v4.0'
     source-language: groovy@
     table-caption: false

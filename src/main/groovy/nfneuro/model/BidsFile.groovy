@@ -23,21 +23,84 @@ class BidsFile {
     public static final Map<String, String> VALID_EXTENSIONS = [
         'nii': '',
         'nii.gz': 'nii',
+        'dlabel.nii': '',
+        'func.gii': '',
+        'surf.gii': '',
+        'label.gii': '',
         'json': '',
         'bval': '',
         'bvec': '',
         'tsv': '',
+        'tsv.gz': '',
+        'csv': '',
         'txt': '',
         'edf': '',
-        'eeg': ''
+        'eeg': '',
+        'bdf': '',
+        'vhdr': '',
+        'vmrk': '',
+        'set': '',
+        'fdt': '',
+        'fif': '',
+        'ds': '',
+        'mefd': '',
+        'nwb': '',
+        'snirf': '',
+        'sqd': '',
+        'con': '',
+        'raw': '',
+        'kdf': '',
+        'dat': '',
+        'ave': '',
+        'chn': '',
+        'mrk': '',
+        'pos': '',
+        'trg': '',
+        'h5': '',
+        'mhd': '',
+        'ome.tif': '',
+        'ome.btf': '',
+        'ome.zarr': '',
+        'tif': '',
+        'png': '',
+        'jpg': '',
+        'md': '',
+        'rst': ''
     ]
+
+    private static final List<String> VALID_EXTENSIONS_BY_LENGTH =
+        VALID_EXTENSIONS.keySet().toList().sort { String a, String b -> b.length() <=> a.length() }
 
     public static final List<String> PRIMARY_EXTENSIONS = [
         'nii.gz',
         'nii',
+        'dlabel.nii',
+        'func.gii',
+        'surf.gii',
+        'label.gii',
+        'tsv.gz',
         'tsv',
+        'csv',
         'edf',
-        'eeg'
+        'eeg',
+        'bdf',
+        'set',
+        'fif',
+        'ds',
+        'mefd',
+        'nwb',
+        'snirf',
+        'sqd',
+        'con',
+        'raw',
+        'kdf',
+        'h5',
+        'ome.tif',
+        'ome.btf',
+        'ome.zarr',
+        'tif',
+        'png',
+        'jpg'
     ]
 
     public static final List<String> TYPE_ALLOWING_PARTS = [
@@ -193,9 +256,13 @@ class BidsFile {
      * Get the base name of a file without extension
      */
     String getBasename() {
-        String regex = VALID_EXTENSIONS.keySet().join('|').replaceAll('\\.', '\\\\.')
         /* groovylint-disable-next-line JavaIoPackageAccess */
-        return new File(path).name.replaceAll(/\.($regex)$/, '')
+        String filename = new File(path).name
+        String ext = getExtensionType()
+        if (ext && filename.endsWith(".${ext}")) {
+            return filename.substring(0, filename.length() - ext.length() - 1)
+        }
+        return filename
     }
 
     /**
@@ -219,8 +286,12 @@ class BidsFile {
      * Get extension type for categorization
      */
     String getExtensionType() {
+        String metaExt = metadata['extension'] as String
+        if (metaExt && metaExt != 'NA') {
+            return metaExt
+        }
         def filename = new File(path).name
-        for (ext in VALID_EXTENSIONS.keySet()) {
+        for (ext in VALID_EXTENSIONS_BY_LENGTH) {
             if (filename.endsWith(".${ext}")) {
                 return ext
             }
@@ -287,11 +358,9 @@ class BidsFile {
      * e.g., sub-01_T1w.nii.gz -> suffix = "T1w"
      */
     private void extractSuffixFromPath() {
-        def filename = new File(path).name
-        // Remove extensions (.nii.gz, .nii, .json, etc.)
-        def nameWithoutExt = filename.replaceAll(".${getExtensionType()}", '')
+        String nameWithoutExt = getBasename()
         // Extract last part after underscore (suffix)
-        def parts = nameWithoutExt.split('_')
+        String[] parts = nameWithoutExt.split('_')
         if (parts.length > 0) {
             this.suffix = parts[-1]
         }

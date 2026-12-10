@@ -39,6 +39,11 @@ class SequentialSetHandler extends BaseSetHandler {
 
     @Override
     protected void packFileIntoSet(Map sets, Map allFiles, Map index, BidsFile file, Map ordering) {
+        if (!ordering) {
+            BidsLogger.logProgress(logGroup(), "Skipping file without sequence ordering: ${file.path}")
+            return
+        }
+
         String configKey = index.configKey
         String fileSuffix = index.fileSuffix
         
@@ -80,6 +85,10 @@ class SequentialSetHandler extends BaseSetHandler {
             Map config,
             List<String> loopOverEntities,
             Map<String, Map<String, String>> suffixMapping) {
+        if (!sets || sets.isEmpty()) {
+            return []
+        }
+
         // Create channel data
         def channelData = new BidsChannelData()
 
@@ -90,6 +99,11 @@ class SequentialSetHandler extends BaseSetHandler {
 
         // Add suffix data (arrays or nested structures)
         sets.each { configKey, setData ->
+            if (!containsPrimaryFile(setData.files)) {
+                BidsLogger.logProgress(logGroup(), "Skipping sidecar-only sequential set for config key: ${configKey}")
+                return
+            }
+
             String fileSuffix = setData.fileSuffix ?: configKey  // Get file suffix from setData
             BidsLogger.logProgress(logGroup(), "Config key: ${configKey}, file suffix: ${fileSuffix}")
             
@@ -137,9 +151,23 @@ class SequentialSetHandler extends BaseSetHandler {
             }
         }
 
-        BidsLogger.logProgress(logGroup(), "Sequential set emitted with ${sets.size()} suffixes")
+        if (channelData.isEmpty()) {
+            return []
+        }
+
+        BidsLogger.logProgress(logGroup(), "Sequential set emitted with ${channelData.getSuffixes().size()} suffixes")
 
         return [channelData]
+    }
+
+    private static boolean containsPrimaryFile(Object fileStructure) {
+        if (fileStructure instanceof Map && fileStructure.containsKey('file')) {
+            return (fileStructure.file as BidsFile)?.isPrimaryFile() ?: false
+        }
+        if (fileStructure instanceof List) {
+            return (fileStructure as List).any { item -> containsPrimaryFile(item) }
+        }
+        return false
     }
 
     /**
