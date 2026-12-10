@@ -35,8 +35,8 @@ injection:
 
 [source,bash]
 ----
-bash -c 'set -euo pipefail && source "$1" && libBIDSsh_parse_bids_to_table "$2" ${@:4} > "$3"' \
-    bash <scriptPath> <bidsDir> <outputCsv>
+bash -c 'set -euo pipefail && source "$1" && libBIDSsh_parse_bids_to_table ${4:+"${@:4}"} -- "$2" > "$3"' \
+    bash <scriptPath> <bidsDir> <outputCsv> [extraArgs...]
 ----
 
 Paths are validated against a character-allow-list before use; semicolons, pipes,

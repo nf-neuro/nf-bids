@@ -99,4 +99,68 @@ class SequentialSetHandlerSpec extends Specification {
             'sub-01/anat/sub-01_echo-2_MEGRE.nii.gz'
         ]
     }
+
+    def 'root-level suffix-only JSON sidecars are skipped instead of emitting NA groups'() {
+        given: 'a dataset with both real subject echoes and a root-level inherited VFA.json'
+        def handler = new SequentialSetHandler()
+        def root = '/bids'
+        def config = [
+            VFA: [
+                sequential_set: [
+                    by_entity: 'flip'
+                ]
+            ]
+        ]
+        def mapping = SuffixMapper.suffixMapping(config)
+
+        def files = [
+            mk('/bids/VFA.json', 'VFA', [:]),
+            mk('/bids/sub-01/anat/sub-01_flip-1_VFA.nii.gz', 'VFA', [sub: '01', flip: '1']),
+            mk('/bids/sub-01/anat/sub-01_flip-1_VFA.json', 'VFA', [sub: '01', flip: '1']),
+            mk('/bids/sub-01/anat/sub-01_flip-2_VFA.nii.gz', 'VFA', [sub: '01', flip: '2']),
+            mk('/bids/sub-01/anat/sub-01_flip-2_VFA.json', 'VFA', [sub: '01', flip: '2'])
+        ]
+
+        when:
+        def results = drain(handler.process(root, files, config, ['subject', 'session', 'run', 'task'], mapping))
+
+        then: 'only the real subject group is emitted'
+        results.size() == 1
+        results[0].getEntity('sub') == '01'
+        (results[0].getSuffixData('VFA') as Map).nii == [
+            'sub-01/anat/sub-01_flip-1_VFA.nii.gz',
+            'sub-01/anat/sub-01_flip-2_VFA.nii.gz'
+        ]
+    }
+
+    def 'single-entity sequential sets sort multi-digit values numerically'() {
+        given:
+        def handler = new SequentialSetHandler()
+        def root = '/bids'
+        def config = [
+            MEGRE: [
+                sequential_set: [
+                    by_entity: 'echo'
+                ]
+            ]
+        ]
+        def mapping = SuffixMapper.suffixMapping(config)
+
+        def files = [
+            mk('/bids/sub-01/anat/sub-01_echo-10_MEGRE.nii.gz', 'MEGRE', [sub: '01', echo: '10']),
+            mk('/bids/sub-01/anat/sub-01_echo-2_MEGRE.nii.gz', 'MEGRE', [sub: '01', echo: '2']),
+            mk('/bids/sub-01/anat/sub-01_echo-1_MEGRE.nii.gz', 'MEGRE', [sub: '01', echo: '1'])
+        ]
+
+        when:
+        def results = drain(handler.process(root, files, config, ['subject'], mapping))
+
+        then:
+        results.size() == 1
+        (results[0].getSuffixData('MEGRE') as Map).nii == [
+            'sub-01/anat/sub-01_echo-1_MEGRE.nii.gz',
+            'sub-01/anat/sub-01_echo-2_MEGRE.nii.gz',
+            'sub-01/anat/sub-01_echo-10_MEGRE.nii.gz'
+        ]
+    }
 }

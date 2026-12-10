@@ -52,11 +52,14 @@ class BidsParser {
     BidsDataset parseToDataset(String bidsDir, String libBidsShPath = null, Boolean bidsignore = true, Boolean defaultIgnores = true) {
         BidsLogger.logProgress("nf-bids-parser", "Parsing BIDS dataset: ${bidsDir}")
 
-        // Execute libBIDS.sh wrapper
+        // Execute libBIDS.sh wrapper and clean up the temporary TSV once parsed
         def tableFile = libBidsWrapper.parseBidsToTable(bidsDir, libBidsShPath, bidsignore, defaultIgnores)
-
-        // Parse TSV table to BidsFile objects
-        def bidsFiles = csvParser.parse(tableFile)
+        List<BidsFile> bidsFiles
+        try {
+            bidsFiles = csvParser.parse(tableFile)
+        } finally {
+            tableFile?.delete()
+        }
 
         // Create BidsDataset
         def dataset = new BidsDataset(bidsDir)

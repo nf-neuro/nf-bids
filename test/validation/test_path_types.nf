@@ -44,8 +44,8 @@ workflow {
         .subscribe { 
             log.info "\n✅ Item processed successfully"
         }
-}
 
-workflow.onComplete {
-    log.info "\n=== Test Complete ==="
+    workflow.onComplete {
+        log.info "\n=== Test Complete ==="
+    }
 }

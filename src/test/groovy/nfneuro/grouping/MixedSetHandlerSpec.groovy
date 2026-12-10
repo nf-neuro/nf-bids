@@ -123,4 +123,76 @@ class MixedSetHandlerSpec extends Specification {
             'sub-01/anat/sub-01_acq-MTw_echo-2_MPM.nii.gz'
         ]
     }
+
+    def 'mixed set sorts multi-digit sequential values numerically and skips sidecar-only groups'() {
+        given:
+        def handler = new MixedSetHandler()
+        def root = '/bids'
+        def config = [
+            MPM: [
+                mixed_set: [
+                    named_dimension: 'acquisition',
+                    sequential_dimension: 'echo',
+                    named_groups: [
+                        MTw: [acquisition: 'acq-MTw']
+                    ]
+                ]
+            ]
+        ]
+        def mapping = SuffixMapper.suffixMapping(config)
+
+        def files = [
+            mk('/bids/acq-MTw_echo-1_MPM.json', 'MPM', [acq: 'MTw', echo: '1']),
+            mk('/bids/sub-01/anat/sub-01_acq-MTw_echo-10_MPM.nii.gz', 'MPM', [sub: '01', acq: 'MTw', echo: '10']),
+            mk('/bids/sub-01/anat/sub-01_acq-MTw_echo-2_MPM.nii.gz', 'MPM', [sub: '01', acq: 'MTw', echo: '2']),
+            mk('/bids/sub-01/anat/sub-01_acq-MTw_echo-1_MPM.nii.gz', 'MPM', [sub: '01', acq: 'MTw', echo: '1'])
+        ]
+
+        when:
+        def results = drain(handler.process(root, files, config, ['subject'], mapping))
+
+        then:
+        results.size() == 1
+        def data = results[0].getSuffixData('MPM') as Map
+        (data.MTw as Map).nii == [
+            'sub-01/anat/sub-01_acq-MTw_echo-1_MPM.nii.gz',
+            'sub-01/anat/sub-01_acq-MTw_echo-2_MPM.nii.gz',
+            'sub-01/anat/sub-01_acq-MTw_echo-10_MPM.nii.gz'
+        ]
+    }
+
+    def 'mixed set applies parts grouping without arity error'() {
+        given:
+        def handler = new MixedSetHandler()
+        def root = '/bids'
+        def config = [
+            MPM: [
+                mixed_set: [
+                    named_dimension: 'acquisition',
+                    sequential_dimension: 'echo',
+                    parts: ['mag', 'phase'],
+                    named_groups: [
+                        MTw: [acquisition: 'acq-MTw']
+                    ]
+                ]
+            ]
+        ]
+        def mapping = SuffixMapper.suffixMapping(config)
+
+        def files = [
+            mk('/bids/sub-01/anat/sub-01_acq-MTw_echo-1_part-mag_MPM.nii.gz', 'MPM', [sub: '01', acq: 'MTw', echo: '1', part: 'mag']),
+            mk('/bids/sub-01/anat/sub-01_acq-MTw_echo-1_part-phase_MPM.nii.gz', 'MPM', [sub: '01', acq: 'MTw', echo: '1', part: 'phase'])
+        ]
+
+        when:
+        def results = drain(handler.process(root, files, config, ['subject'], mapping))
+
+        then:
+        results.size() == 1
+        def mtw = (results[0].getSuffixData('MPM') as Map).MTw as Map
+        mtw.nii == [[
+            mag: 'sub-01/anat/sub-01_acq-MTw_echo-1_part-mag_MPM.nii.gz',
+            phase: 'sub-01/anat/sub-01_acq-MTw_echo-1_part-phase_MPM.nii.gz'
+        ]]
+    }
 }

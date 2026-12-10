@@ -31,7 +31,7 @@ The plugin and bids2nf YAML configs **always use the long (name) form**. The sho
 | `part` | `part` |
 | `task`, `run`, `echo`, `flip`, `chunk`, `split` | same |
 | `tpl` | `template` |
-| `cohort`, `atlas`, `scale` | same (verify in libBIDS.sh/AGENTS.md) |
+| `cohort`, `atlas`, `scale`, `from`, `to`, `mode` | same (verify in libBIDS.sh/AGENTS.md) |
 
 Passing a short key (e.g. `sub`) where a long name is expected silently fails to match.
 
@@ -46,28 +46,31 @@ Core entry point: **`libBIDSsh_parse_bids_to_table`** — BIDS directory → TSV
 
 `derivatives` | `datatype` | *entity names (long form)* | `suffix` | `extension` | `path` | *(optional)* `json_path`
 
-### Public API (8 functions)
+### Public API (v4.0 — 14 functions + 3 uniform aliases)
 
 | Function | Purpose |
 |----------|---------|
-| `libBIDSsh_parse_bids_to_table` | Parse BIDS dir → TSV; honors `.bidsignore` by default |
-| `libBIDSsh_table_filter` | AWK-based filter: columns, rows, drop-NA, invert |
-| `libBIDSsh_drop_na_columns` | Remove all-NA columns |
-| `libBIDSsh_apply_bidsignore` | Drop rows excluded by `.bidsignore` |
-| `libBIDSsh_extension_json_rows_to_column_json_path` | Fold JSON sidecar rows → `json_path` column |
-| `libBIDSsh_table_column_to_array` | TSV column → Bash array |
-| `libBIDSsh_table_iterator` | Iterate rows into associative array, with sorting |
-| `libBIDSsh_json_to_associative_array` | Parse JSON file → Bash associative array |
+| `libBIDSsh_parse_bids_to_table` | Parse BIDS dir → 43-column TSV; honors `.bidsignore` and defaults |
+| `libBIDSsh_parse_filename` | Parse one BIDS path into an associative array |
+| `libBIDSsh_table_filter` | POSIX AWK filter: columns, regex/exact rows, drop-NA, invert (supports stdin/`-`) |
+| `libBIDSsh_table_drop_na_columns` (`libBIDSsh_drop_na_columns`) | Remove all-NA columns |
+| `libBIDSsh_table_apply_bidsignore` (`libBIDSsh_apply_bidsignore`) | Drop rows excluded by `.bidsignore` |
+| `libBIDSsh_table_link_json` (`libBIDSsh_extension_json_rows_to_column_json_path`) | Fold JSON sidecar rows → `json_path` column (exact stem or `--inherit`) |
+| `libBIDSsh_table_row_count` / `libBIDSsh_table_columns` | Count data rows / list or check header columns |
+| `libBIDSsh_table_column_to_array` | TSV column → Bash indexed array |
+| `libBIDSsh_table_iterator` / `libBIDSsh_table_iterator_reset` | Iterate rows into associative array (`--var`, sorting) and reset cache |
+| `libBIDSsh_json_to_associative_array` | Parse JSON object file → Bash associative array |
+| `libBIDSsh_json_resolve_sidecars` / `libBIDSsh_json_load_inherited` | Resolve and merge BIDS-inherited JSON sidecars root-to-leaf |
 
 ## .bidsignore behavior
 
-- **Honored by default** in `libBIDSsh_parse_bids_to_table`.
+- **Honored by default** in `libBIDSsh_parse_bids_to_table` (built-in defaults ignore `.**`, `/sourcedata/`, `/code/`, `/stimuli/`, `/log/`, `/logs/`, `/doc/`, `/docs/`).
 - Opt-out flags: `--no-bidsignore`, `--no-default-ignores`.
 - Plugin exposes these as `use_bidsignore` and `use_default_ignores` options (passed to `BidsParser.parseToDataset`).
 
 ## JSON sidecar matching
 
-Exact filename only — no BIDS inheritance resolution.
+`libBIDS.sh` v4.0 supports exact-stem matching by default and BIDS Inheritance Principle resolution via `--inherit` / `libBIDSsh_json_resolve_sidecars` / `libBIDSsh_json_load_inherited`. The plugin currently matches sidecars by exact basename within each group and skips sidecar-only root files.
 
 ## How the plugin locates libBIDS.sh
 

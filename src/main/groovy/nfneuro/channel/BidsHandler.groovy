@@ -185,11 +185,10 @@ class BidsHandler {
 
         BidsDataset dataset = parser.parseToDataset(
             bidsDir,
-            options.libbids_sh as String,
-            options.use_bidsignore as Boolean,
-            options.use_default_ignores as Boolean
+            options?.libbids_sh as String,
+            options?.containsKey('use_bidsignore') ? (options.use_bidsignore as Boolean) : true,
+            options?.containsKey('use_default_ignores') ? (options.use_default_ignores as Boolean) : true
         )
-        dataset.loadParticipants()
         List<BidsFile> bidsFiles = dataset.getFiles()
         this.participantsMetadata = (dataset.participants ?: []) as List<Map<String, String>>
 
@@ -721,10 +720,8 @@ class BidsHandler {
             def suffixConfig = config[suffix]
             if (suffixConfig instanceof Map) {
                 Map suffixCfgMap = suffixConfig as Map
-                def setCfg = suffixCfgMap.plain_set ?: suffixCfgMap.named_set ?: 
-                            suffixCfgMap.sequential_set ?: suffixCfgMap.mixed_set
-
-                Map setCfgMap = setCfg as Map
+                String setType = BaseSetHandler.getSetType(suffixCfgMap)
+                Map setCfgMap = setType ? (suffixCfgMap[setType] as Map) : null
                 if (setCfgMap?.include_cross_modal) {
                     (setCfgMap.include_cross_modal as List).each { requestedSuffix ->
                         if (available.containsKey(requestedSuffix)) {
@@ -758,12 +755,9 @@ class BidsHandler {
             def wasRequested = false
             config.each { otherSuffix, otherSuffixConfig ->
                 if (otherSuffix != suffix && otherSuffixConfig instanceof Map) {
-                    def otherSetCfg = otherSuffixConfig.plain_set ?:
-                                     otherSuffixConfig.named_set ?:
-                                     otherSuffixConfig.sequential_set ?:
-                                     otherSuffixConfig.mixed_set
-
-                    Map otherSetCfgMap = otherSetCfg as Map
+                    Map otherSuffixCfgMap = otherSuffixConfig as Map
+                    String otherSetType = BaseSetHandler.getSetType(otherSuffixCfgMap)
+                    Map otherSetCfgMap = otherSetType ? (otherSuffixCfgMap[otherSetType] as Map) : null
                     if (otherSetCfgMap?.include_cross_modal && (otherSetCfgMap.include_cross_modal as List).contains(suffix)) {
                         wasRequested = true
                     }

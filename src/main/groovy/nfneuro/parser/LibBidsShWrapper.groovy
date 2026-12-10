@@ -2,6 +2,7 @@ package nfneuro.plugin.parser
 
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
+import nextflow.util.VersionNumber
 import nfneuro.plugin.util.BidsLogger
 import nfneuro.plugin.util.BidsErrorHandler
 
@@ -64,8 +65,10 @@ class LibBidsShWrapper {
             def bidsPlugins = pluginsDir.listFiles()?.findAll { it.name.startsWith('nf-bids-') }
 
             if (bidsPlugins && bidsPlugins.size() > 0) {
-                // Use the most recent version (sorted alphabetically, which works for semantic versioning)
-                def latestPlugin = bidsPlugins.sort { it.name }.reverse()[0]
+                // Use the most recent semantic version
+                def latestPlugin = bidsPlugins.sort { File dir ->
+                    new VersionNumber(dir.name.replaceFirst(/^nf-bids-/, ''))
+                }.reverse()[0]
                 def libBidsPath = new File(latestPlugin, 'lib/libBIDS.sh')
 
                 if (libBidsPath.exists()) {
@@ -246,9 +249,9 @@ class LibBidsShWrapper {
         List<String> extraArgs = new ArrayList<>()
 
         if (bidsignore) {
-            BidsLogger.logProgress("libBIDS-wrapper", "BIDS validation is disabled (bidsignore=true)")
+            BidsLogger.logProgress("libBIDS-wrapper", ".bidsignore filtering is enabled (use_bidsignore=true)")
         } else {
-            BidsLogger.logProgress("libBIDS-wrapper", "BIDS validation is enabled (bidsignore=false)")
+            BidsLogger.logProgress("libBIDS-wrapper", ".bidsignore filtering is disabled (use_bidsignore=false)")
             extraArgs.add("--no-bidsignore")
         }
 
@@ -259,11 +262,13 @@ class LibBidsShWrapper {
             extraArgs.add("--no-default-ignores")
         }
 
-        // Use array form with bash to avoid string interpolation risks
+        // Use array form with bash to avoid string interpolation risks.
+        // Place options before `--` so paths starting with `-` are never treated as flags,
+        // and guard `${@:4}` with `${4:+...}` for Bash 4.3 `set -u` compatibility.
         return [
             'bash',
             '-c',
-            'set -euo pipefail && source "$1" && libBIDSsh_parse_bids_to_table "$2" ${@:4} > "$3"',
+            'set -euo pipefail && source "$1" && libBIDSsh_parse_bids_to_table ${4:+"${@:4}"} -- "$2" > "$3"',
             'bash',  // $0
             scriptPath,  // $1
             bidsDir,  // $2
@@ -330,7 +335,7 @@ class LibBidsShWrapper {
         def content = script.text
         if (!content.contains('libBIDSsh_parse_bids_to_table')) {
             BidsLogger.logProgress("libBIDS-wrapper",
-                "File does not appear to be compatible libBIDS.sh (requires libBIDS.sh >= v2.0)")
+                "File does not appear to be compatible libBIDS.sh (requires libBIDS.sh >= v4.0)")
             return false
         }
 
