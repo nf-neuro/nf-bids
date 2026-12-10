@@ -41,7 +41,11 @@ Channel.fromBIDS(
 
 | `unpack_json_sidecar`
 | `Boolean`
-| Default `false`. When `true`, JSON sidecars are emitted as parsed maps.
+| Default `false`. When `true`, JSON sidecars are emitted as parsed maps. When `use_bids_inheritance` is also `true`, all applicable sidecars from dataset root to leaf are merged into one map (more-specific keys override shallower keys).
+
+| `use_bids_inheritance`
+| `Boolean`
+| Default `true`. When `true`, resolves JSON sidecars using the BIDS Inheritance Principle (`libBIDSsh_table_link_json --inherit`) while respecting derivative dataset boundaries. Set to `false` to match only exact-stem sibling JSON files in the same directory.
 
 | `libbids_sh`
 | `String`
@@ -89,6 +93,7 @@ Channel.fromBIDS(
 	[
 		flatten_output: true,
 		unpack_json_sidecar: false,
+		use_bids_inheritance: true,
 		use_bidsignore: true,
 		use_default_ignores: true,
 		libbids_sh: null,

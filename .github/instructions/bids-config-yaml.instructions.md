@@ -116,7 +116,8 @@ Pass as the third `options` argument to `Channel.fromBIDS(bidsDir, configPath, o
 | Option | Default | Effect |
 |--------|---------|--------|
 | `flatten_output` | `true` | Flat `[meta: ..., <configKey>: ...]` map format |
-| `unpack_json_sidecar` | `false` | Parse `.json` sidecars into maps instead of keeping as `Path` |
+| `use_bids_inheritance` | `true` | Resolve JSON sidecars using the BIDS Inheritance Principle (`libBIDSsh_table_link_json --inherit`) |
+| `unpack_json_sidecar` | `false` | Parse `.json` sidecars into maps (merging inherited chains root-to-leaf when `use_bids_inheritance` is `true`) |
 | `libbids_sh` | auto | Override path to `libBIDS.sh` script |
 
 ## Reference

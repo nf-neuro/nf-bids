@@ -188,14 +188,17 @@ a|
 Channel.fromBIDS(
     String bidsDir,
     String configPath = null,
-    Map    options    = [:]   // libbids_sh, flatten_output, unpack_json_sidecar, bids_validation
+    Map    options    = [:]   // libbids_sh, flatten_output, use_bids_inheritance, unpack_json_sidecar, bids_validation
 )
 ----
 Returns a `DataflowWriteChannel`.  Each emitted item is a flat map
 `[meta: [subject: …, session: …, …], T1w: [nii: Path, json: Path], …]`
 (default in 0.1.0-beta.9+) or a `[groupingKey, enrichedData]` tuple when
 `options.flatten_output = false`.
-With `options.unpack_json_sidecar = true`, `.json` sidecar fields are emitted as parsed maps.
+By default (`options.use_bids_inheritance = true`), `.json` sidecars are resolved
+according to the BIDS Inheritance Principle.
+With `options.unpack_json_sidecar = true`, `.json` sidecar fields are emitted as parsed maps
+(merging the full root-to-leaf inheritance chain when `use_bids_inheritance` is `true`).
 
 | `groupTupleBy`
 a|
