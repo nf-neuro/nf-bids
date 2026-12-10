@@ -67,30 +67,30 @@ workflow {
             ${output}
             """
         }
-}
 
-workflow.onComplete {
-    if (workflow.success) {
-        log.info """
-        
-        ================================================
-        ✅ Path Integration Test PASSED
-        ================================================
-        The plugin correctly emits java.nio.file.Path
-        objects that work with Nextflow process inputs!
-        ================================================
-        """.stripIndent()
-    } else {
-        log.error """
-        
-        ================================================
-        ❌ Path Integration Test FAILED
-        ================================================
-        Error: ${workflow.errorMessage}
-        
-        This likely means File objects are still being
-        emitted instead of Path objects.
-        ================================================
-        """.stripIndent()
+    workflow.onComplete {
+        if (workflow.success) {
+            log.info """
+            
+            ================================================
+            ✅ Path Integration Test PASSED
+            ================================================
+            The plugin correctly emits java.nio.file.Path
+            objects that work with Nextflow process inputs!
+            ================================================
+            """.stripIndent()
+        } else {
+            log.error """
+            
+            ================================================
+            ❌ Path Integration Test FAILED
+            ================================================
+            Error: ${workflow.errorMessage}
+            
+            This likely means File objects are still being
+            emitted instead of Path objects.
+            ================================================
+            """.stripIndent()
+        }
     }
 }

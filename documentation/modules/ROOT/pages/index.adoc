@@ -2,7 +2,7 @@
 :navtitle: Overview
 :plugin-version: 0.3.0
 :nextflow-min-version: 24.10.0
-:libbids-sh-version: v3.0
+:libbids-sh-version: v4.0
 
 [.lead]
 *BIDS dataset integration and closure-based channel operators for Nextflow workflows.*

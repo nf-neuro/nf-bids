@@ -52,7 +52,10 @@ class BidsEntity {
         'resolution': 'res',
         'density': 'den',
         'label': '',
-        'description': 'desc'
+        'description': 'desc',
+        'from': '',
+        'to': '',
+        'mode': ''
     ]
 
     public static final List<String> LONG_ENTITIES = SHORT_ENTITY_MAPPING.keySet().toList()
