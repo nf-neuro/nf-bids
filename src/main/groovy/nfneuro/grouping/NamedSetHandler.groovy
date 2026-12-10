@@ -62,7 +62,9 @@ class NamedSetHandler extends BaseSetHandler {
         if (!sets[configKey]) {
             sets[configKey] = [files: [:], fileSuffix: fileSuffix]
         }
-        sets[configKey].files[index.group] = [file: file]
+        if (!sets[configKey].files.containsKey(index.group) || file.isPrimaryFile()) {
+            sets[configKey].files[index.group] = [file: file]
+        }
 
         if (!allFiles.containsKey(fileSuffix)) {
             allFiles[fileSuffix] = []
@@ -93,6 +95,10 @@ class NamedSetHandler extends BaseSetHandler {
             Map config,
             List<String> loopOverEntities,
             Map suffixMapping) {
+        if (!namedSets || namedSets.isEmpty()) {
+            return []
+        }
+
         // Create channel data
         def channelData = new BidsChannelData()
 
@@ -109,25 +115,50 @@ class NamedSetHandler extends BaseSetHandler {
             def suffixConfig = config.get(configKey) as Map
             def partsConfig = suffixConfig ? getSetConfig(suffixConfig)?.parts as List<String> : null
 
-            def groupMap = setData.files.collectEntries { groupName, item ->
+            Map groupMap = [:]
+            setData.files.each { groupName, item ->
                 BidsFile file = item.file
+                String baseName = file.getBasename()
+                boolean hasPrimary = file.isPrimaryFile() ||
+                    relatedFiles.any { BidsFile rf ->
+                        rf.getBasename() == baseName &&
+                            rf.getParentDir() == file.getParentDir() &&
+                            rf.isPrimaryFile()
+                    }
+                if (!hasPrimary) {
+                    BidsLogger.logProgress(logGroup(), "Skipping sidecar-only named group '${groupName}' for ${configKey}")
+                    return
+                }
+
                 // Build nested file data map by extension type
                 def nestedMap = nestedMapForFile(datasetRoot, file, relatedFiles)
 
                 // Apply parts grouping if configured
                 if (partsConfig) {
-                    nestedMap = applyPartsGrouping(nestedMap, partsConfig, relatedFiles)
+                    nestedMap = applyPartsGrouping(nestedMap, partsConfig, relatedFiles, datasetRoot)
                 }
 
-                [groupName, nestedMap]
+                groupMap[groupName] = nestedMap
             }
+
+            if (groupMap.isEmpty()) {
+                BidsLogger.logProgress(logGroup(), "Skipping sidecar-only named set for config key: ${configKey}")
+                return
+            }
+
+            List<String> required = suffixConfig?.required as List<String>
+            if (required && required.any { !groupMap.containsKey(it) }) {
+                BidsLogger.logProgress(logGroup(), "Config key ${configKey} missing required primary groups, filtering out")
+                return
+            }
+
             channelData.addSuffixData(configKey, groupMap)  // Use config key, not file suffix
 
             // Add all file paths (with relative paths)
             relatedFiles.each { file ->
                 channelData.addFilePath(file.relativeTo(datasetRoot))
                 if (file.sidecarPath) {
-                    channelData.addFilePath(file.sidecarPath.relativeTo(datasetRoot))
+                    channelData.addFilePath(new BidsFile(file.sidecarPath).relativeTo(datasetRoot))
                 }
 
                 file.entities.each { entity ->
@@ -136,7 +167,7 @@ class NamedSetHandler extends BaseSetHandler {
             }
         }
 
-        return [channelData]
+        return channelData.isEmpty() ? [] : [channelData]
     }
 
     /**
@@ -144,10 +175,15 @@ class NamedSetHandler extends BaseSetHandler {
      */
     private Map<String, String> nestedMapForFile(String datasetRoot, BidsFile file, List<BidsFile> allFiles) {
         def baseName = file.getBasename()
+        String fileDir = file.getParentDir()
         def nestedMap = [:]
 
+        if (file.sidecarPath) {
+            nestedMap['json'] = new BidsFile(file.sidecarPath).relativeTo(datasetRoot)
+        }
+
         allFiles.each { relatedFile ->
-            if (relatedFile.getBasename() == baseName) {
+            if (relatedFile.getBasename() == baseName && relatedFile.getParentDir() == fileDir) {
                 nestedMap[relatedFile.getType()] = relatedFile.relativeTo(datasetRoot)
             }
         }

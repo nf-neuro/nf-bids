@@ -39,6 +39,11 @@ class SequentialSetHandler extends BaseSetHandler {
 
     @Override
     protected void packFileIntoSet(Map sets, Map allFiles, Map index, BidsFile file, Map ordering) {
+        if (!ordering) {
+            BidsLogger.logProgress(logGroup(), "Skipping file without sequence ordering: ${file.path}")
+            return
+        }
+
         String configKey = index.configKey
         String fileSuffix = index.fileSuffix
         
@@ -80,6 +85,10 @@ class SequentialSetHandler extends BaseSetHandler {
             Map config,
             List<String> loopOverEntities,
             Map<String, Map<String, String>> suffixMapping) {
+        if (!sets || sets.isEmpty()) {
+            return []
+        }
+
         // Create channel data
         def channelData = new BidsChannelData()
 
@@ -90,6 +99,11 @@ class SequentialSetHandler extends BaseSetHandler {
 
         // Add suffix data (arrays or nested structures)
         sets.each { configKey, setData ->
+            if (!containsPrimaryFile(setData.files)) {
+                BidsLogger.logProgress(logGroup(), "Skipping sidecar-only sequential set for config key: ${configKey}")
+                return
+            }
+
             String fileSuffix = setData.fileSuffix ?: configKey  // Get file suffix from setData
             BidsLogger.logProgress(logGroup(), "Config key: ${configKey}, file suffix: ${fileSuffix}")
             
@@ -125,6 +139,9 @@ class SequentialSetHandler extends BaseSetHandler {
             // Add all file paths
             relatedFiles.each { file ->
                 channelData.addFilePath(file.relativeTo(datasetRoot))
+                if (file.sidecarPath) {
+                    channelData.addFilePath(new BidsFile(file.sidecarPath).relativeTo(datasetRoot))
+                }
                 file.entities.each { entity ->
                     // Skip entities consumed as the sequence dimension: their value
                     // varies across the sequenced files, so they must not appear in
@@ -137,9 +154,23 @@ class SequentialSetHandler extends BaseSetHandler {
             }
         }
 
-        BidsLogger.logProgress(logGroup(), "Sequential set emitted with ${sets.size()} suffixes")
+        if (channelData.isEmpty()) {
+            return []
+        }
+
+        BidsLogger.logProgress(logGroup(), "Sequential set emitted with ${channelData.getSuffixes().size()} suffixes")
 
         return [channelData]
+    }
+
+    private static boolean containsPrimaryFile(Object fileStructure) {
+        if (fileStructure instanceof Map && fileStructure.containsKey('file')) {
+            return (fileStructure.file as BidsFile)?.isPrimaryFile() ?: false
+        }
+        if (fileStructure instanceof List) {
+            return (fileStructure as List).any { item -> containsPrimaryFile(item) }
+        }
+        return false
     }
 
     /**
@@ -225,10 +256,11 @@ class SequentialSetHandler extends BaseSetHandler {
 
         files.each { file ->
             def baseName = file.getBasename()
+            String fileDir = file.getParentDir()
 
-            // Find all related files with same base name
+            // Find all sibling files with same base name in the same directory
             allFiles.each { relatedFile ->
-                if (relatedFile.getBasename() == baseName) {
+                if (relatedFile.getBasename() == baseName && relatedFile.getParentDir() == fileDir) {
                     def type = relatedFile.getType()
                     def relativePath = relatedFile.relativeTo(datasetRoot)
 
@@ -238,6 +270,17 @@ class SequentialSetHandler extends BaseSetHandler {
                     if (!nestedMap[type].contains(relativePath)) {
                         nestedMap[type] << relativePath
                     }
+                }
+            }
+
+            // Include resolved JSON sidecar (e.g. via BIDS Inheritance Principle)
+            if (file.sidecarPath) {
+                String relativeSidecar = new BidsFile(file.sidecarPath).relativeTo(datasetRoot)
+                if (!nestedMap['json']) {
+                    nestedMap['json'] = []
+                }
+                if (!nestedMap['json'].contains(relativeSidecar)) {
+                    nestedMap['json'] << relativeSidecar
                 }
             }
         }

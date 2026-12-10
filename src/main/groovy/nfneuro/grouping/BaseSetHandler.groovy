@@ -66,7 +66,7 @@ abstract class BaseSetHandler {
         List<String> loopOverEntities,
         Map<String, Map<String, String>> suffixMapping
     ) {
-        BidsLogger.logProgress(logGroup(), "Processing mixed sets with ${bidsFiles.size()} files")
+        BidsLogger.logProgress(logGroup(), "Processing ${setName()} with ${bidsFiles.size()} files")
         BidsLogger.logProgress(logGroup(), "Loop-over entities: ${loopOverEntities}")
 
         // Determine the entities used for loop-over grouping.  Handlers may exclude
@@ -151,16 +151,28 @@ abstract class BaseSetHandler {
                                     }
                                     /* groovylint-disable-next-line NestedBlockDepth */
                                     .collectEntries { subName, items ->
-                                        return [subName: items instanceof List
-                                            /* groovylint-disable-next-line NestedBlockDepth */
-                                            ? items.sort { a, b ->
+                                        if (items instanceof List) {
+                                            return [(subName): items.sort(false) { a, b ->
                                                 return compareSequenceValues(
                                                     a.sequenceValues,
                                                     b.sequenceValues
                                                 )
-                                            }
-                                            : items
-                                        ]
+                                            }]
+                                        }
+                                        if (items instanceof Map) {
+                                            return [(subName): items.collectEntries { grpName, grpItems ->
+                                                return [(grpName): grpItems instanceof List
+                                                    ? grpItems.sort(false) { a, b ->
+                                                        return compareSequenceValues(
+                                                            a.sequenceValues,
+                                                            b.sequenceValues
+                                                        )
+                                                    }
+                                                    : grpItems
+                                                ]
+                                            }]
+                                        }
+                                        return [(subName): items]
                                     }
                                 ]
                             }
@@ -376,12 +388,11 @@ abstract class BaseSetHandler {
         // Extract numeric portion from entity values (e.g., "echo-10" -> 10)
         Closure extractNumber = { val ->
             // Match pattern like "entity-123" or just "123"
-            try {
-                return (val as String =~ /(\d+)$/).group(1)?.toInteger()
-            } catch (IllegalStateException e) {
-                /* groovylint-disable-next-line ReturnNullFromCatchBlock */
-                return
+            def matcher = (val as String) =~ /(\d+)$/
+            if (matcher.find()) {
+                return matcher.group(1).toInteger()
             }
+            return null
         }
 
         Integer numA = extractNumber(a)
@@ -397,7 +408,14 @@ abstract class BaseSetHandler {
     }
 
     protected int compareSequenceValues(List a, List b) {
-        return a.toString() <=> b.toString()
+        int minSize = Math.min(a.size(), b.size())
+        for (int i = 0; i < minSize; i++) {
+            int cmp = compareSequenceValues(a[i]?.toString() ?: '', b[i]?.toString() ?: '')
+            if (cmp != 0) {
+                return cmp
+            }
+        }
+        return a.size() <=> b.size()
     }
 
     protected String logGroup() {
@@ -559,11 +577,23 @@ abstract class BaseSetHandler {
         }
 
         // For sequential/plain sets: check file types/extensions available in allFiles
+        // and any linked JSON sidecars resolved via BIDS Inheritance Principle
+        Set<String> available = [] as Set
         if (allFiles) {
-            return allFiles*.getType().toSet()
+            available.addAll(allFiles*.getType())
+            if (allFiles.any { BidsFile f -> f.sidecarPath }) {
+                available.add('json')
+            }
+        }
+        if (subset.containsKey('primaryFiles') && subset.primaryFiles instanceof List) {
+            List<BidsFile> primaries = subset.primaryFiles as List<BidsFile>
+            available.addAll(primaries*.getType())
+            if (primaries.any { BidsFile f -> f.sidecarPath }) {
+                available.add('json')
+            }
         }
 
-        return [] as Set
+        return available
     }
 
     /**
@@ -647,7 +677,7 @@ abstract class BaseSetHandler {
      * Recursively group a value (string, list, or nested list) by parts
      */
     /* groovylint-disable-next-line UnusedMethodParameter */
-    protected List groupValueByParts(String value, List<String> partsConfig, Map basenameToFile) {
+    protected String groupValueByParts(String value, List<String> partsConfig, Map basenameToFile) {
         return value
     }
 

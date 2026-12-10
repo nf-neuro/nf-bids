@@ -2,6 +2,7 @@ package nfneuro.plugin.parser
 
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
+import nextflow.util.VersionNumber
 import nfneuro.plugin.util.BidsLogger
 import nfneuro.plugin.util.BidsErrorHandler
 
@@ -64,8 +65,10 @@ class LibBidsShWrapper {
             def bidsPlugins = pluginsDir.listFiles()?.findAll { it.name.startsWith('nf-bids-') }
 
             if (bidsPlugins && bidsPlugins.size() > 0) {
-                // Use the most recent version (sorted alphabetically, which works for semantic versioning)
-                def latestPlugin = bidsPlugins.sort { it.name }.reverse()[0]
+                // Use the most recent semantic version
+                def latestPlugin = bidsPlugins.sort { File dir ->
+                    new VersionNumber(dir.name.replaceFirst(/^nf-bids-/, ''))
+                }.reverse()[0]
                 def libBidsPath = new File(latestPlugin, 'lib/libBIDS.sh')
 
                 if (libBidsPath.exists()) {
@@ -89,7 +92,13 @@ class LibBidsShWrapper {
      * @reference libbids_sh_parse process implementation:
      *            https://github.com/agahkarakuzu/bids2nf/blob/main/modules/parsers/lib_bids_sh_parser.nf#L1-L28
      */
-    File parseBidsToTable(String bidsDir, String libBidsShPath = null, Boolean bidsignore = true, Boolean defaultIgnores = true) {
+    File parseBidsToTable(
+        String bidsDir,
+        String libBidsShPath = null,
+        Boolean bidsignore = true,
+        Boolean defaultIgnores = true,
+        Boolean bidsInheritance = true
+    ) {
         // Validate inputs early to prevent command injection
         if (libBidsShPath) {
             validateShellPath(libBidsShPath, "libBIDS.sh script")
@@ -131,7 +140,7 @@ class LibBidsShWrapper {
         BidsLogger.logProgress("libBIDS-wrapper", "Output TSV: ${outputFile.absolutePath}")
 
         try {
-            def command = buildParseCommand(scriptPath, bidsDir, outputFile, bidsignore, defaultIgnores)
+            def command = buildParseCommand(scriptPath, bidsDir, outputFile, bidsignore, defaultIgnores, bidsInheritance)
             BidsLogger.logProgress("libBIDS-wrapper", "Command: ${command}")
 
             def process = command.execute()
@@ -175,6 +184,132 @@ class LibBidsShWrapper {
                         "Verify libBIDS.sh has read permissions",
                         "Ensure BIDS directory is accessible",
                         "Check disk space for temporary files"
+                    ]
+                ),
+                e
+            )
+        }
+    }
+
+    /**
+     * Resolve the full ordered BIDS Inheritance Principle JSON sidecar chain
+     * (shallowest/least-specific to deepest/most-specific) for each given file path
+     * in a single {@code libBIDS.sh} invocation using {@code libBIDSsh_json_resolve_sidecars}.
+     *
+     * @param bidsDir Path to BIDS dataset root directory
+     * @param filePaths File paths within {@code bidsDir} to resolve sidecars for
+     * @param libBidsShPath Optional explicit path to {@code libBIDS.sh}
+     * @return Map of input file path to ordered list of applicable JSON sidecar paths
+     */
+    Map<String, List<String>> resolveInheritedSidecars(
+        String bidsDir,
+        Collection<String> filePaths,
+        String libBidsShPath = null
+    ) {
+        Map<String, List<String>> result = new LinkedHashMap<>()
+        if (!filePaths || filePaths.isEmpty()) {
+            return result
+        }
+
+        if (libBidsShPath) {
+            validateShellPath(libBidsShPath, "libBIDS.sh script")
+        }
+        validateShellPath(bidsDir, "BIDS directory")
+
+        String scriptPath = libBidsShPath ?: findLibBidsScript()
+        if (!scriptPath) {
+            throw new FileNotFoundException(
+                BidsErrorHandler.createDetailedError(
+                    "libBIDS.sh script not found",
+                    [
+                        "Ensure the libBIDS.sh submodule is initialized: git submodule update --init",
+                        "Provide explicit path via --libbids_sh parameter",
+                        "Install libBIDS.sh to a standard location (/usr/local/bin or ~/.local/bin)"
+                    ]
+                )
+            )
+        }
+
+        List<String> uniquePaths = new ArrayList<String>(
+            new LinkedHashSet<String>(filePaths.findAll { String p -> p != null && !p.isEmpty() })
+        )
+        if (uniquePaths.isEmpty()) {
+            return result
+        }
+
+        String bashScript = '''
+            set -euo pipefail
+            source "$1"
+            while IFS= read -r _p || [[ -n "$_p" ]]; do
+              [[ -n "$_p" ]] || continue
+              declare -a _sidecars=()
+              if libBIDSsh_json_resolve_sidecars "$_p" "$2" _sidecars; then
+                printf '%s' "$_p"
+                if ((${#_sidecars[@]} > 0)); then
+                  printf '\\t%s' "${_sidecars[@]}"
+                fi
+                printf '\\n'
+              fi
+            done
+        '''.stripIndent().trim()
+
+        List<String> command = [
+            'bash',
+            '-c',
+            bashScript,
+            'bash',
+            scriptPath,
+            bidsDir
+        ]
+
+        try {
+            Process process = new ProcessBuilder(command).start()
+            StringBuilder stdout = new StringBuilder()
+            StringBuilder stderr = new StringBuilder()
+            Thread outThread = process.consumeProcessOutputStream(stdout)
+            Thread errThread = process.consumeProcessErrorStream(stderr)
+
+            process.outputStream.withWriter('UTF-8') { Writer writer ->
+                uniquePaths.each { String p ->
+                    writer.write(p)
+                    writer.write('\n')
+                }
+            }
+
+            int exitCode = process.waitFor()
+            outThread.join()
+            errThread.join()
+
+            if (exitCode != 0) {
+                String errorMsg = "libBIDS.sh sidecar resolution failed with exit code ${exitCode}"
+                if (stderr.length() > 0) {
+                    errorMsg += ":\n${stderr}"
+                }
+                throw new RuntimeException(errorMsg)
+            }
+
+            stdout.toString().eachLine { String line ->
+                if (!line) {
+                    return
+                }
+                String[] parts = line.split('\t', -1)
+                if (parts.length >= 1 && parts[0]) {
+                    List<String> sidecars = parts.length > 1
+                        ? parts[1..-1].findAll { it != null && !it.isEmpty() } as List<String>
+                        : []
+                    result[parts[0]] = sidecars
+                }
+            }
+
+            return result
+        } catch (IOException e) {
+            throw new RuntimeException(
+                BidsErrorHandler.createDetailedError(
+                    "Failed to resolve inherited JSON sidecars via libBIDS.sh: ${e.message}",
+                    [
+                        "Check that bash is available in PATH",
+                        "Verify libBIDS.sh has read permissions",
+                        "Ensure BIDS directory is accessible"
                     ]
                 ),
                 e
@@ -240,15 +375,22 @@ class LibBidsShWrapper {
      * @reference Bash command structure:
      *            https://github.com/agahkarakuzu/bids2nf/blob/main/modules/parsers/lib_bids_sh_parser.nf#L17-L24
      */
-    private List<String> buildParseCommand(String scriptPath, String bidsDir, File outputFile, Boolean bidsignore, Boolean defaultIgnores = true) {
+    private List<String> buildParseCommand(
+        String scriptPath,
+        String bidsDir,
+        File outputFile,
+        Boolean bidsignore,
+        Boolean defaultIgnores = true,
+        Boolean bidsInheritance = true
+    ) {
         // Additional validation for output file path
         validateShellPath(outputFile.absolutePath, "output file")
         List<String> extraArgs = new ArrayList<>()
 
         if (bidsignore) {
-            BidsLogger.logProgress("libBIDS-wrapper", "BIDS validation is disabled (bidsignore=true)")
+            BidsLogger.logProgress("libBIDS-wrapper", ".bidsignore filtering is enabled (use_bidsignore=true)")
         } else {
-            BidsLogger.logProgress("libBIDS-wrapper", "BIDS validation is enabled (bidsignore=false)")
+            BidsLogger.logProgress("libBIDS-wrapper", ".bidsignore filtering is disabled (use_bidsignore=false)")
             extraArgs.add("--no-bidsignore")
         }
 
@@ -259,11 +401,22 @@ class LibBidsShWrapper {
             extraArgs.add("--no-default-ignores")
         }
 
-        // Use array form with bash to avoid string interpolation risks
+        String bashCommand
+        if (bidsInheritance) {
+            BidsLogger.logProgress("libBIDS-wrapper", "BIDS JSON sidecar inheritance is enabled (use_bids_inheritance=true)")
+            bashCommand = 'set -euo pipefail && source "$1" && libBIDSsh_parse_bids_to_table ${4:+"${@:4}"} -- "$2" | libBIDSsh_table_link_json --inherit > "$3"'
+        } else {
+            BidsLogger.logProgress("libBIDS-wrapper", "BIDS JSON sidecar inheritance is disabled (use_bids_inheritance=false)")
+            bashCommand = 'set -euo pipefail && source "$1" && libBIDSsh_parse_bids_to_table ${4:+"${@:4}"} -- "$2" > "$3"'
+        }
+
+        // Use array form with bash to avoid string interpolation risks.
+        // Place options before `--` so paths starting with `-` are never treated as flags,
+        // and guard `${@:4}` with `${4:+...}` for Bash 4.3 `set -u` compatibility.
         return [
             'bash',
             '-c',
-            'set -euo pipefail && source "$1" && libBIDSsh_parse_bids_to_table "$2" ${@:4} > "$3"',
+            bashCommand,
             'bash',  // $0
             scriptPath,  // $1
             bidsDir,  // $2
@@ -330,7 +483,7 @@ class LibBidsShWrapper {
         def content = script.text
         if (!content.contains('libBIDSsh_parse_bids_to_table')) {
             BidsLogger.logProgress("libBIDS-wrapper",
-                "File does not appear to be compatible libBIDS.sh (requires libBIDS.sh >= v2.0)")
+                "File does not appear to be compatible libBIDS.sh (requires libBIDS.sh >= v4.0)")
             return false
         }
 

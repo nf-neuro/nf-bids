@@ -14,7 +14,7 @@ nextflowPlugin {
     ]
 
     dependencies {
-        implementation fileTree('libBIDS.sh') { include '*.sh' }
+        implementation fileTree('libBIDS.sh') { include 'libBIDS.sh' }
     }
 
 }

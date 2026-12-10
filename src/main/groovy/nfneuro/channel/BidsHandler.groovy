@@ -66,6 +66,8 @@ class BidsHandler {
     private BidsParser parser
     private List<Map<String, String>> participantsMetadata = []
     private ParticipantsMetadataMerger participantsMetadataMerger = new ParticipantsMetadataMerger()
+    private Map<String, List<String>> inheritedSidecarsByPrimaryPath = [:]
+    private Map<String, List<String>> inheritedSidecarsByJsonPath = [:]
 
     /**
      * Load and analyze the YAML configuration file.
@@ -100,6 +102,7 @@ class BidsHandler {
         this.options = new LinkedHashMap<String, Object>()
         this.options["use_bidsignore"] = true
         this.options["use_default_ignores"] = true
+        this.options["use_bids_inheritance"] = true
         options?.each { k, v -> this.options[k] = v }
         this.participantsMetadataMerger = new ParticipantsMetadataMerger(this.options.entity_aliases_json as String)
         return this
@@ -183,15 +186,22 @@ class BidsHandler {
             loadConfiguration(null)
         }
 
+        boolean useBidsInheritance = options?.containsKey('use_bids_inheritance')
+            ? (options.use_bids_inheritance as Boolean)
+            : true
+        boolean unpackJsonSidecar = options?.get('unpack_json_sidecar') as boolean
+
         BidsDataset dataset = parser.parseToDataset(
             bidsDir,
-            options.libbids_sh as String,
-            options.use_bidsignore as Boolean,
-            options.use_default_ignores as Boolean
+            options?.libbids_sh as String,
+            options?.containsKey('use_bidsignore') ? (options.use_bidsignore as Boolean) : true,
+            options?.containsKey('use_default_ignores') ? (options.use_default_ignores as Boolean) : true,
+            useBidsInheritance,
+            useBidsInheritance && unpackJsonSidecar
         )
-        dataset.loadParticipants()
         List<BidsFile> bidsFiles = dataset.getFiles()
         this.participantsMetadata = (dataset.participants ?: []) as List<Map<String, String>>
+        indexInheritedSidecars(bidsFiles)
 
         // Route to appropriate handlers based on configuration
         DataflowQueue results = processDatasets(getBidsParentDir(), bidsFiles, config, configAnalysis, loopOverEntities)
@@ -201,6 +211,42 @@ class BidsHandler {
 
         // Validate and return channel
         validateAndEmitChannel(finalResults)
+    }
+
+    /**
+     * Index resolved BIDS Inheritance Principle sidecar chains by normalized
+     * primary file path and by normalized leaf JSON path for use during
+     * {@code unpack_json_sidecar} merging.
+     */
+    private void indexInheritedSidecars(List<BidsFile> bidsFiles) {
+        this.inheritedSidecarsByPrimaryPath = [:]
+        this.inheritedSidecarsByJsonPath = [:]
+        if (!bidsFiles) {
+            return
+        }
+        bidsFiles.each { BidsFile file ->
+            if (file.inheritedSidecars && !file.inheritedSidecars.isEmpty()) {
+                List<String> normalizedChain = file.inheritedSidecars.collect { String sidecar ->
+                    normalizeLookupPath(sidecar)
+                }
+                String primaryKey = normalizeLookupPath(file.path)
+                this.inheritedSidecarsByPrimaryPath[primaryKey] = normalizedChain
+                String leafJsonKey = normalizedChain[-1]
+                if (!this.inheritedSidecarsByJsonPath.containsKey(leafJsonKey)) {
+                    this.inheritedSidecarsByJsonPath[leafJsonKey] = normalizedChain
+                }
+            }
+        }
+    }
+
+    private static String normalizeLookupPath(String pathStr) {
+        if (!pathStr) {
+            return ''
+        }
+        if (pathStr.contains('://')) {
+            return pathStr
+        }
+        return Paths.get(pathStr).toAbsolutePath().normalize().toString()
     }
 
     /**
@@ -352,31 +398,11 @@ class BidsHandler {
             }
             if (val instanceof String || val instanceof GString) {
                 String pathStr = val.toString()
+                Path result = resolveOutputPath(pathStr, bidsParentDir)
 
-                // Use FileHelper.asPath for robust path handling
-                // Handles local files, URIs (s3://, gs://, az://), absolute and relative paths
-                Path result
-                if (pathStr.contains('://') || pathStr.startsWith('/')) {
-                    // Absolute path or URI - parse directly
-                    result = FileHelper.asPath(pathStr)
-                } else {
-                    // Relative path - resolve against bidsParentDir
-                    String fullPath = bidsParentDir
-                        ? Paths.get(bidsParentDir, pathStr).toString()
-                        : pathStr
-                    result = FileHelper.asPath(fullPath)
-                }
-
-                // When unpack_json_sidecar is enabled, parse .json files into maps
+                // When unpack_json_sidecar is enabled, parse (and merge inherited) .json files into maps
                 if (unpackJsonSidecar && pathStr.endsWith('.json')) {
-                    File jsonFile = result.toFile()
-                    if (jsonFile.exists()) {
-                        try {
-                            return new JsonSlurper().parse(jsonFile) as Map
-                        } catch (Exception e) {
-                            throw new RuntimeException("Failed to parse JSON sidecar '${result}': ${e.message}", e)
-                        }
-                    }
+                    return unpackJsonPath(result, pathStr, null, null, bidsParentDir)
                 }
 
                 return result  // Returns java.nio.file.Path
@@ -385,8 +411,22 @@ class BidsHandler {
                 return (val as List).collect { convertValue.call(it) }
             }
             if (val instanceof Map) {
+                Map valMap = val as Map
                 Map nested = [:]
-                (val as Map).each { k2, v2 -> nested[(String)k2] = convertValue.call(v2) }
+                if (unpackJsonSidecar && valMap.containsKey('json')) {
+                    Object pairedPrimary = findSiblingPrimaryValue(valMap, bidsParentDir)
+                    List<String> siblingPrimaryKeys = collectSiblingPrimaryKeys(valMap, bidsParentDir)
+                    valMap.each { k2, v2 ->
+                        String keyStr = (String)k2
+                        if (keyStr == 'json') {
+                            nested[keyStr] = unpackJsonValue(v2, pairedPrimary, siblingPrimaryKeys, bidsParentDir)
+                        } else {
+                            nested[keyStr] = convertValue.call(v2)
+                        }
+                    }
+                } else {
+                    valMap.each { k2, v2 -> nested[(String)k2] = convertValue.call(v2) }
+                }
                 return nested
             }
             return val
@@ -404,6 +444,205 @@ class BidsHandler {
         // Deep-copy the entire structure to prevent concurrent modification issues when nf-test
         // processes the output with convertPathsToStrings
         return deepCopy(flat) as Map
+    }
+
+    private Path resolveOutputPath(String pathStr, String bidsParentDir) {
+        if (pathStr.contains('://') || pathStr.startsWith('/')) {
+            return FileHelper.asPath(pathStr)
+        }
+        String fullPath = bidsParentDir
+            ? Paths.get(bidsParentDir, pathStr).toString()
+            : pathStr
+        return FileHelper.asPath(fullPath)
+    }
+
+    private static String lookupKeyForPath(Path path, String rawPathStr) {
+        if (rawPathStr && rawPathStr.contains('://')) {
+            return rawPathStr
+        }
+        return path.toAbsolutePath().normalize().toString()
+    }
+
+    private List<String> extractLookupKeys(Object val, String bidsParentDir) {
+        List<String> keys = []
+        if (val == null) {
+            return keys
+        }
+        if (val instanceof Path) {
+            Path p = val as Path
+            keys << lookupKeyForPath(p, p.toString())
+        } else if (val instanceof File) {
+            Path p = (val as File).toPath()
+            keys << lookupKeyForPath(p, p.toString())
+        } else if (val instanceof String || val instanceof GString) {
+            String pathStr = val.toString()
+            Path resolved = resolveOutputPath(pathStr, bidsParentDir)
+            keys << lookupKeyForPath(resolved, pathStr)
+        } else if (val instanceof List) {
+            (val as List).each { item -> keys.addAll(extractLookupKeys(item, bidsParentDir)) }
+        } else if (val instanceof Map) {
+            (val as Map).each { _, v -> keys.addAll(extractLookupKeys(v, bidsParentDir)) }
+        }
+        return keys
+    }
+
+    private Object findSiblingPrimaryValue(Map valMap, String bidsParentDir) {
+        if (inheritedSidecarsByPrimaryPath.isEmpty()) {
+            return null
+        }
+        for (Map.Entry entry : (valMap as Map<Object, Object>).entrySet()) {
+            String keyStr = entry.key?.toString()
+            if (keyStr == 'json' || entry.value == null) {
+                continue
+            }
+            List<String> candidateKeys = extractLookupKeys(entry.value, bidsParentDir)
+            if (candidateKeys.any { String k -> inheritedSidecarsByPrimaryPath.containsKey(k) }) {
+                return entry.value
+            }
+        }
+        return null
+    }
+
+    private List<String> collectSiblingPrimaryKeys(Map valMap, String bidsParentDir) {
+        if (inheritedSidecarsByPrimaryPath.isEmpty()) {
+            return []
+        }
+        List<String> result = []
+        valMap.each { k, v ->
+            if (k?.toString() != 'json' && v != null) {
+                extractLookupKeys(v, bidsParentDir).each { String candidate ->
+                    if (inheritedSidecarsByPrimaryPath.containsKey(candidate)) {
+                        result << candidate
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private Object unpackJsonValue(
+            Object jsonVal,
+            Object pairedPrimaryVal,
+            List<String> siblingPrimaryKeys,
+            String bidsParentDir) {
+        if (jsonVal == null) {
+            return null
+        }
+        if (jsonVal instanceof Path) {
+            Path p = jsonVal as Path
+            String raw = p.toString()
+            return raw.endsWith('.json')
+                ? unpackJsonPath(p, raw, pairedPrimaryVal, siblingPrimaryKeys, bidsParentDir)
+                : p
+        }
+        if (jsonVal instanceof File) {
+            Path p = (jsonVal as File).toPath()
+            String raw = p.toString()
+            return raw.endsWith('.json')
+                ? unpackJsonPath(p, raw, pairedPrimaryVal, siblingPrimaryKeys, bidsParentDir)
+                : p
+        }
+        if (jsonVal instanceof String || jsonVal instanceof GString) {
+            String pathStr = jsonVal.toString()
+            Path resolved = resolveOutputPath(pathStr, bidsParentDir)
+            return pathStr.endsWith('.json')
+                ? unpackJsonPath(resolved, pathStr, pairedPrimaryVal, siblingPrimaryKeys, bidsParentDir)
+                : resolved
+        }
+        if (jsonVal instanceof List) {
+            List jsonList = jsonVal as List
+            List pairedList = pairedPrimaryVal instanceof List ? (pairedPrimaryVal as List) : null
+            List resultList = new ArrayList(jsonList.size())
+            for (int i = 0; i < jsonList.size(); i++) {
+                Object elemPaired = (pairedList != null && i < pairedList.size()) ? pairedList[i] : pairedPrimaryVal
+                resultList.add(unpackJsonValue(jsonList[i], elemPaired, siblingPrimaryKeys, bidsParentDir))
+            }
+            return resultList
+        }
+        if (jsonVal instanceof Map) {
+            Map nested = [:]
+            Map pairedMap = pairedPrimaryVal instanceof Map ? (pairedPrimaryVal as Map) : null
+            (jsonVal as Map).each { k2, v2 ->
+                Object elemPaired = pairedMap?.containsKey(k2) ? pairedMap[k2] : pairedPrimaryVal
+                nested[(String)k2] = unpackJsonValue(v2, elemPaired, siblingPrimaryKeys, bidsParentDir)
+            }
+            return nested
+        }
+        return jsonVal
+    }
+
+    private List<String> resolveChainForJson(
+            String leafKey,
+            Object pairedPrimaryVal,
+            List<String> siblingPrimaryKeys,
+            String bidsParentDir) {
+        if (inheritedSidecarsByPrimaryPath.isEmpty() && inheritedSidecarsByJsonPath.isEmpty()) {
+            return null
+        }
+
+        if (pairedPrimaryVal != null) {
+            List<String> pairedKeys = extractLookupKeys(pairedPrimaryVal, bidsParentDir)
+            for (String pKey : pairedKeys) {
+                List<String> chain = inheritedSidecarsByPrimaryPath[pKey]
+                if (chain && !chain.isEmpty() && chain[-1] == leafKey) {
+                    return chain
+                }
+            }
+        }
+
+        if (siblingPrimaryKeys) {
+            for (String pKey : siblingPrimaryKeys) {
+                List<String> chain = inheritedSidecarsByPrimaryPath[pKey]
+                if (chain && !chain.isEmpty() && chain[-1] == leafKey) {
+                    return chain
+                }
+            }
+        }
+
+        return inheritedSidecarsByJsonPath[leafKey]
+    }
+
+    private Object unpackJsonPath(
+            Path leafPath,
+            String rawPathStr,
+            Object pairedPrimaryVal,
+            List<String> siblingPrimaryKeys,
+            String bidsParentDir) {
+        String leafKey = lookupKeyForPath(leafPath, rawPathStr)
+        List<String> chain = resolveChainForJson(leafKey, pairedPrimaryVal, siblingPrimaryKeys, bidsParentDir)
+
+        JsonSlurper slurper = new JsonSlurper()
+        if (chain && !chain.isEmpty()) {
+            Map<String, Object> merged = new LinkedHashMap<String, Object>()
+            boolean parsedAny = false
+            chain.each { String sidecarPath ->
+                File jsonFile = new File(sidecarPath)
+                if (jsonFile.exists()) {
+                    try {
+                        Object parsed = slurper.parse(jsonFile)
+                        if (parsed instanceof Map) {
+                            merged.putAll(parsed as Map<String, Object>)
+                        }
+                        parsedAny = true
+                    } catch (Exception e) {
+                        throw new RuntimeException("Failed to parse JSON sidecar '${sidecarPath}': ${e.message}", e)
+                    }
+                }
+            }
+            if (parsedAny) {
+                return merged
+            }
+        }
+
+        File jsonFile = leafPath.toFile()
+        if (jsonFile.exists()) {
+            try {
+                return slurper.parse(jsonFile) as Map
+            } catch (Exception e) {
+                throw new RuntimeException("Failed to parse JSON sidecar '${leafPath}': ${e.message}", e)
+            }
+        }
+        return leafPath
     }
 
     /**
@@ -721,10 +960,8 @@ class BidsHandler {
             def suffixConfig = config[suffix]
             if (suffixConfig instanceof Map) {
                 Map suffixCfgMap = suffixConfig as Map
-                def setCfg = suffixCfgMap.plain_set ?: suffixCfgMap.named_set ?: 
-                            suffixCfgMap.sequential_set ?: suffixCfgMap.mixed_set
-
-                Map setCfgMap = setCfg as Map
+                String setType = BaseSetHandler.getSetType(suffixCfgMap)
+                Map setCfgMap = setType ? (suffixCfgMap[setType] as Map) : null
                 if (setCfgMap?.include_cross_modal) {
                     (setCfgMap.include_cross_modal as List).each { requestedSuffix ->
                         if (available.containsKey(requestedSuffix)) {
@@ -758,12 +995,9 @@ class BidsHandler {
             def wasRequested = false
             config.each { otherSuffix, otherSuffixConfig ->
                 if (otherSuffix != suffix && otherSuffixConfig instanceof Map) {
-                    def otherSetCfg = otherSuffixConfig.plain_set ?:
-                                     otherSuffixConfig.named_set ?:
-                                     otherSuffixConfig.sequential_set ?:
-                                     otherSuffixConfig.mixed_set
-
-                    Map otherSetCfgMap = otherSetCfg as Map
+                    Map otherSuffixCfgMap = otherSuffixConfig as Map
+                    String otherSetType = BaseSetHandler.getSetType(otherSuffixCfgMap)
+                    Map otherSetCfgMap = otherSetType ? (otherSuffixCfgMap[otherSetType] as Map) : null
                     if (otherSetCfgMap?.include_cross_modal && (otherSetCfgMap.include_cross_modal as List).contains(suffix)) {
                         wasRequested = true
                     }
