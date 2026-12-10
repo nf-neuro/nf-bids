@@ -45,7 +45,7 @@ class BidsChannelFactory {
      *
      * @param bidsDir Path to BIDS dataset directory
      * @param configPath Path to bids2nf YAML configuration (optional)
-     * @param options Additional options map (validation, libbids_sh path, entity_aliases_json, etc.)
+     * @param options Additional options map (libbids_sh, use_bidsignore, use_default_ignores, use_bids_inheritance, unpack_json_sidecar, entity_aliases_json, etc.)
      * @return DataflowWriteChannel containing structured BIDS data
      *
      * @reference Workflow orchestration:

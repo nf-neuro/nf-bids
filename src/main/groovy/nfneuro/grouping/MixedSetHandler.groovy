@@ -157,6 +157,9 @@ class MixedSetHandler extends BaseSetHandler {
             // Add all file paths (with relative paths)
             relatedFiles.each { file ->
                 channelData.addFilePath(file.relativeTo(datasetRoot))
+                if (file.sidecarPath) {
+                    channelData.addFilePath(new BidsFile(file.sidecarPath).relativeTo(datasetRoot))
+                }
                 file.entities.each { entity ->
                     // Skip entities consumed as the sequential dimension: their value
                     // varies across the sequenced files, so they must not appear in the
@@ -211,10 +214,11 @@ class MixedSetHandler extends BaseSetHandler {
 
         files.each { file ->
             String baseName = file.getBasename()
+            String fileDir = file.getParentDir()
 
-            // Find all related files with same base name
+            // Find all sibling files with same base name in the same directory
             allFiles.each { relatedFile ->
-                if (relatedFile.getBasename() == baseName) {
+                if (relatedFile.getBasename() == baseName && relatedFile.getParentDir() == fileDir) {
                     String type = relatedFile.getType()
                     String relativePath = relatedFile.relativeTo(datasetRoot)
 
@@ -224,6 +228,17 @@ class MixedSetHandler extends BaseSetHandler {
                     if (!nestedMap[type].contains(relativePath)) {
                         nestedMap[type] << relativePath
                     }
+                }
+            }
+
+            // Include resolved JSON sidecar (e.g. via BIDS Inheritance Principle)
+            if (file.sidecarPath) {
+                String relativeSidecar = new BidsFile(file.sidecarPath).relativeTo(datasetRoot)
+                if (!nestedMap['json']) {
+                    nestedMap['json'] = []
+                }
+                if (!nestedMap['json'].contains(relativeSidecar)) {
+                    nestedMap['json'] << relativeSidecar
                 }
             }
         }

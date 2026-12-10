@@ -120,6 +120,7 @@ class BidsFile {
     // Associated files (JSON sidecar, TSV files, etc.)
     String jsonSidecar
     List<String> associatedFiles
+    List<String> inheritedSidecars
 
     public static boolean typeAllowsParts(String type) {
         return TYPE_ALLOWING_PARTS.contains(type)
@@ -141,6 +142,7 @@ class BidsFile {
         this.entities = []
         this.metadata = [:]
         this.associatedFiles = []
+        this.inheritedSidecars = []
 
         // Extract suffix from filename if possible
         extractSuffixFromPath()

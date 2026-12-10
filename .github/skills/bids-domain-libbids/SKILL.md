@@ -70,7 +70,10 @@ Core entry point: **`libBIDSsh_parse_bids_to_table`** — BIDS directory → TSV
 
 ## JSON sidecar matching
 
-`libBIDS.sh` v4.0 supports exact-stem matching by default and BIDS Inheritance Principle resolution via `--inherit` / `libBIDSsh_json_resolve_sidecars` / `libBIDSsh_json_load_inherited`. The plugin currently matches sidecars by exact basename within each group and skips sidecar-only root files.
+`libBIDS.sh` v4.0 supports exact-stem matching and BIDS Inheritance Principle resolution via `libBIDSsh_table_link_json --inherit` and `libBIDSsh_json_resolve_sidecars`. By default (`use_bids_inheritance: true`), the plugin pipes `libBIDSsh_parse_bids_to_table` through `libBIDSsh_table_link_json --inherit` (respecting derivative dataset boundaries):
+- When `unpack_json_sidecar: false` (default), `json` emits the most-specific applicable sidecar `Path`.
+- When `unpack_json_sidecar: true`, `BidsParser` batch-resolves full root-to-leaf sidecar chains via `libBIDSsh_json_resolve_sidecars` and `BidsHandler` merges them in Groovy (more-specific top-level keys override shallower keys; no `jq` required).
+- Set `use_bids_inheritance: false` to opt out and match only exact-stem sibling sidecars in the same directory.
 
 ## How the plugin locates libBIDS.sh
 

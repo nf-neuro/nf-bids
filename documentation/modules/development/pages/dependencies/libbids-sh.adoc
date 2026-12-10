@@ -156,13 +156,16 @@ The parser is invoked using the array form of `Process.execute()` to avoid strin
 [source,groovy]
 ----
 ['bash', '-c',
- 'set -euo pipefail && source "$1" && libBIDSsh_parse_bids_to_table ${4:+"${@:4}"} -- "$2" > "$3"',
+ 'set -euo pipefail && source "$1" && libBIDSsh_parse_bids_to_table ${4:+"${@:4}"} -- "$2" | libBIDSsh_table_link_json --inherit > "$3"',
  'bash',                  // $0 — interpreter name
  scriptPath,              // $1 — sourced library
  bidsDir,                 // $2 — BIDS root
  outputFile.absolutePath  // $3 — output TSV
 ] + extraArgs
 ----
+
+When `use_bids_inheritance: false` is passed, the `| libBIDSsh_table_link_json --inherit` stage is omitted and only exact-stem sibling sidecars in the same directory are matched.
+When both `use_bids_inheritance: true` and `unpack_json_sidecar: true` are active, `LibBidsShWrapper.resolveInheritedSidecars()` invokes `libBIDSsh_json_resolve_sidecars` once in batch mode to obtain each primary file's ordered root-to-leaf sidecar chain; `BidsHandler` then parses and merges those JSON files in Groovy (with no `jq` dependency).
 
 `set -euo pipefail` ensures the bash subshell exits on any error, unset variable, or pipe failure.
 The plugin waits for the process to complete via `process.waitFor()`, captures stdout and stderr separately, and throws a `RuntimeException` if the exit code is non-zero or if the output TSV is empty.

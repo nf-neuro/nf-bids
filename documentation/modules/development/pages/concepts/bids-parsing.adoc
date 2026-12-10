@@ -14,8 +14,12 @@ image:ROOT:generated/sequence-frombids.svg[fromBIDS sequence diagram]
 Parsing is a three-step pipeline:
 
 . `LibBidsShWrapper` runs the external `libBIDSsh_parse_bids_to_table` shell function
+  (piped through `libBIDSsh_table_link_json --inherit` when `use_bids_inheritance` is `true`, the default)
   and captures its TSV output.
-. `BidsCsvParser` converts the TSV rows into `BidsFile` objects.
+. `BidsCsvParser` converts the TSV rows into `BidsFile` objects, populating `sidecarPath` from `json_path`.
+. When `use_bids_inheritance` and `unpack_json_sidecar` are both `true`, `BidsParser`
+  batch-resolves full shallow-to-deep sidecar chains via `libBIDSsh_json_resolve_sidecars`
+  and attaches them to each primary `BidsFile.inheritedSidecars`.
 . `BidsParser` assembles the `BidsFile` list into a `BidsDataset`, then loads
   `participants.tsv` metadata.
 
@@ -35,6 +39,11 @@ injection:
 
 [source,bash]
 ----
+# Default (use_bids_inheritance: true):
+bash -c 'set -euo pipefail && source "$1" && libBIDSsh_parse_bids_to_table ${4:+"${@:4}"} -- "$2" | libBIDSsh_table_link_json --inherit > "$3"' \
+    bash <scriptPath> <bidsDir> <outputCsv> [extraArgs...]
+
+# Opt-out (use_bids_inheritance: false):
 bash -c 'set -euo pipefail && source "$1" && libBIDSsh_parse_bids_to_table ${4:+"${@:4}"} -- "$2" > "$3"' \
     bash <scriptPath> <bidsDir> <outputCsv> [extraArgs...]
 ----
@@ -62,7 +71,14 @@ package nfneuro.plugin.parser
 @CompileStatic
 class BidsParser {
     BidsParser(Session session) { ... }
-    BidsDataset parseToDataset(String bidsDir, String libBidsShPath = null)
+    BidsDataset parseToDataset(
+        String bidsDir,
+        String libBidsShPath = null,
+        Boolean bidsignore = true,
+        Boolean defaultIgnores = true,
+        Boolean bidsInheritance = true,
+        Boolean resolveSidecarChains = false
+    )
 }
 ----
 

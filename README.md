@@ -146,12 +146,13 @@ Load and parse a BIDS dataset into a Nextflow channel.
 |`options.libbids_sh`|`path-like`|(Optional) Path to an alternative [libBIDS.sh](https://github.com/CoBrALab/libBIDS.sh) parsing script.|
 |`options.use_bidsignore`|`boolean`|(Optional) When `true`, use dataset root `.bidsignore` file to exclude files (default `true`).|
 |`options.use_default_ignores`|`boolean`|(Optional) When `true`, use default ignore patterns - `.**`, `sourcedata/`, `code/`, `stimuli/`, `log/`, `logs/`, `doc/`, and `docs/` - (default `true`).|
+|`options.use_bids_inheritance`|`boolean`|(Optional) When `true` (default), resolve JSON sidecars using the [BIDS Inheritance Principle](https://bids-specification.readthedocs.io/en/stable/common-principles.html#the-inheritance-principle) via `libBIDS.sh` (`libBIDSsh_table_link_json --inherit`); when `false`, match only exact-stem sibling sidecars in the same directory.|
 |`options.entity_aliases_json`|`path-like`|(Optional) Path to a custom JSON entity-alias map used when normalizing BIDS entities for participants metadata merging.|
 |`options.validate`|`boolean`|(Not implemented) Run the [BIDS Validator](https://github.com/bids-standard/bids-validator) on the input dataset before parsing.|
 |`options.validator_version`|`string`|(Not implemented) [BIDS Validator version](https://github.com/bids-standard/bids-validator/releases) to use.|
 |`options.ignore_codes`|`path-like`|(Not implemented) [BIDS Validator](https://github.com/bids-standard/bids-validator) error codes to ignore.|
 |`options.flatten_output`|`boolean`|When `true` (default in 0.1.0-beta.9+), emit flattened maps with `meta` and top-level config keys; when `false`, emit legacy `[groupingKey, enrichedData]` tuples.|
-|`options.unpack_json_sidecar`|`boolean`|When `true` (default `false`), parse `.json` sidecars and emit their JSON object content as maps instead of file paths.|
+|`options.unpack_json_sidecar`|`boolean`|When `true` (default `false`), parse `.json` sidecars and emit their JSON object content as maps instead of file paths. When `use_bids_inheritance` is `true`, all applicable sidecars from dataset root to leaf are merged into a single map (deeper keys override shallower keys).|
 
 #### Closure-Based Channel Operators
 

@@ -577,11 +577,23 @@ abstract class BaseSetHandler {
         }
 
         // For sequential/plain sets: check file types/extensions available in allFiles
+        // and any linked JSON sidecars resolved via BIDS Inheritance Principle
+        Set<String> available = [] as Set
         if (allFiles) {
-            return allFiles*.getType().toSet()
+            available.addAll(allFiles*.getType())
+            if (allFiles.any { BidsFile f -> f.sidecarPath }) {
+                available.add('json')
+            }
+        }
+        if (subset.containsKey('primaryFiles') && subset.primaryFiles instanceof List) {
+            List<BidsFile> primaries = subset.primaryFiles as List<BidsFile>
+            available.addAll(primaries*.getType())
+            if (primaries.any { BidsFile f -> f.sidecarPath }) {
+                available.add('json')
+            }
         }
 
-        return [] as Set
+        return available
     }
 
     /**

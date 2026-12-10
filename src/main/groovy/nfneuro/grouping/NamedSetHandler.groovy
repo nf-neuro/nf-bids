@@ -120,7 +120,11 @@ class NamedSetHandler extends BaseSetHandler {
                 BidsFile file = item.file
                 String baseName = file.getBasename()
                 boolean hasPrimary = file.isPrimaryFile() ||
-                    relatedFiles.any { BidsFile rf -> rf.getBasename() == baseName && rf.isPrimaryFile() }
+                    relatedFiles.any { BidsFile rf ->
+                        rf.getBasename() == baseName &&
+                            rf.getParentDir() == file.getParentDir() &&
+                            rf.isPrimaryFile()
+                    }
                 if (!hasPrimary) {
                     BidsLogger.logProgress(logGroup(), "Skipping sidecar-only named group '${groupName}' for ${configKey}")
                     return
@@ -171,10 +175,15 @@ class NamedSetHandler extends BaseSetHandler {
      */
     private Map<String, String> nestedMapForFile(String datasetRoot, BidsFile file, List<BidsFile> allFiles) {
         def baseName = file.getBasename()
+        String fileDir = file.getParentDir()
         def nestedMap = [:]
 
+        if (file.sidecarPath) {
+            nestedMap['json'] = new BidsFile(file.sidecarPath).relativeTo(datasetRoot)
+        }
+
         allFiles.each { relatedFile ->
-            if (relatedFile.getBasename() == baseName) {
+            if (relatedFile.getBasename() == baseName && relatedFile.getParentDir() == fileDir) {
                 nestedMap[relatedFile.getType()] = relatedFile.relativeTo(datasetRoot)
             }
         }
