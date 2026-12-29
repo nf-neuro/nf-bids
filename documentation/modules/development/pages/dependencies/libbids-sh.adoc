@@ -10,7 +10,7 @@ image:ROOT:generated/libbids-integration.svg[libBIDS.sh integration]
 
 == What libBIDS.sh Does
 
-`libBIDS.sh` (version {libbids-sh-version}, hosted at https://github.com/CoBrALab/libBIDS.sh[CoBrALab/libBIDS.sh]) is a pure-bash BIDS parsing library developed by the CoBrALab.
+`libBIDS.sh` (version {libbids-sh-version}, hosted at https://github.com/CoBrALab/libBIDS.sh[CoBrALab/libBIDS.sh]) is a bash BIDS parsing library developed by the CoBrALab.
 Its central function, `libBIDSsh_parse_bids_to_table`, walks a BIDS dataset, reads file names and sidecars, and writes a TSV with columns:
 
 ----
@@ -19,6 +19,9 @@ derivatives\tdatatype\tsubject\ttemplate\tsession\tcohort\tsample\ttask\ttracksy
 
 Each row represents one file.
 The nf-bids plugin uses this TSV as its only source of BIDS file inventory — no Java-side directory walking occurs.
+
+At runtime, `libBIDS.sh` ({libbids-sh-version}) requires `bash` (≥ 4.3) and https://jqlang.org/[`jq`] on `PATH`.
+`_libBIDSsh_load_custom_entities()` checks for `jq` before parsing and exits with `Error: jq is required for custom entity support` if `jq` is not installed.
 
 == Vendoring as a Git Submodule
 

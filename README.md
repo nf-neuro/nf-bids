@@ -24,6 +24,7 @@ A Nextflow plugin that provides:
 ### Prerequisites
 
 - Bash (for [libBIDS.sh](https://github.com/CoBrALab/libBIDS.sh) integration)
+- [`jq`](https://jqlang.org/) (required by [libBIDS.sh](https://github.com/CoBrALab/libBIDS.sh))
 
 ### Installation
 

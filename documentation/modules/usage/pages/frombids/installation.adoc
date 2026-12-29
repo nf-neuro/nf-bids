@@ -10,10 +10,26 @@ See also xref:development:dependencies/matrix.adoc[Dependency Matrix] and
 xref:development:dependencies/libbids-sh.adoc[libBIDS.sh Dependency] for version and
 compatibility details.
 
-== End-User Installation (Nextflow Plugin Registry)
+[[prerequisites]]
+== Prerequisites
 
-The plugin is published to the https://registry.nextflow.io/plugins/nf-bids[Nextflow Plugin Registry].
-No build tools are required; Nextflow downloads and caches the plugin automatically on first run.
+`Channel.fromBIDS` invokes the bundled `libBIDS.sh` ({libbids-sh-version}) library at runtime, which requires the following tools on `PATH`:
+
+* *Bash* (≥ 4.3)
+* *https://jqlang.org/[`jq`]* — required by `libBIDS.sh` on every parse (if `jq` is missing, `Channel.fromBIDS()` fails with `Error: jq is required for custom entity support`).
+
+Verify both tools before running a workflow:
+
+[source,bash]
+----
+bash --version
+jq --version
+----
+
+Install `jq` with your system package manager if needed:
+
+* Debian / Ubuntu (including WSL): `sudo apt-get install jq`
+* macOS (Homebrew): `brew install jq`
 
 [WARNING]
 .MacOS users
@@ -26,6 +42,11 @@ brew update
 brew install bash
 ----
 ====
+
+== End-User Installation (Nextflow Plugin Registry)
+
+The plugin is published to the https://registry.nextflow.io/plugins/nf-bids[Nextflow Plugin Registry].
+No build tools are required; Nextflow downloads and caches the plugin automatically on first run.
 
 Add the following block to your `nextflow.config`:
 

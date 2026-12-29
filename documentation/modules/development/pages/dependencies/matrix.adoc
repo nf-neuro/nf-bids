@@ -57,6 +57,12 @@ Bundled as a git submodule and included in the plugin ZIP via `fileTree('libBIDS
 | Required at runtime on every machine where the plugin executes.
 `LibBidsShWrapper` invokes bash as `['bash', '-c', ...]`; the `libBIDSsh_parse_bids_to_table` function requires bash 4 associative arrays.
 | `LibBidsShWrapper.groovy`: `buildParseCommand()`
+
+| *jq*
+| Any recent version on `PATH`
+| Required at runtime by `libBIDS.sh` ({libbids-sh-version}).
+`_libBIDSsh_load_custom_entities()` checks for `jq` during every `libBIDSsh_parse_bids_to_table` call; if `jq` is missing, `Channel.fromBIDS()` fails with `Error: jq is required for custom entity support`.
+| `libBIDS.sh/libBIDS.sh`: `_libBIDSsh_load_custom_entities()`
 |===
 
 == Build Dependencies
@@ -169,6 +175,10 @@ When implemented, this will invoke `bids-validator` (likely via Docker) before p
 
 | Bash
 | 4.x
+| Runtime
+
+| jq
+| any
 | Runtime
 
 | Gradle Wrapper

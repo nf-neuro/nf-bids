@@ -32,12 +32,14 @@ cd nf-bids/
 - [Nextflow 23.10.0](https://nextflow.io) or later
 - Gradle 8.14 (included via wrapper)
 - Bash (for [libBIDS.sh](https://github.com/CoBrALab/libBIDS.sh))
+- [`jq`](https://jqlang.org/) (required by [libBIDS.sh](https://github.com/CoBrALab/libBIDS.sh))
 
 **Verify setup**:
 ```bash
 java -version
 nextflow -version
 ./gradlew --version
+jq --version
 ```
 
 ### 3. Build and Test
