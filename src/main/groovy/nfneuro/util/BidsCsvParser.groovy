@@ -17,6 +17,10 @@ import nfneuro.plugin.model.BidsFile
 @CompileStatic
 class BidsCsvParser {
 
+    private static final Set<String> NON_ENTITY_COLUMNS = [
+        'derivatives', 'datatype', 'suffix', 'extension', 'path', 'json_path'
+    ] as Set<String>
+
     private List<String> headers
     private Map<String, Integer> headerIndex
 
@@ -44,9 +48,11 @@ class BidsCsvParser {
 
         // Debug: log first few lines
         log.info("TSV Header: ${lines[0]}")
-        if (lines.size() > 1) {
-            log.info("First data row: ${lines[1]}")
+        if (lines.size() <= 1) {
+            log.info("Parsed 0 BIDS files from header-only TSV: ${csvFile}")
+            return files
         }
+        log.info("First data row: ${lines[1]}")
 
         // Parse data rows
         def suffixCounts = [:].withDefault { 0 }
@@ -113,30 +119,26 @@ class BidsCsvParser {
                 bidsFile.suffix = suffix
             }
 
-            // Extract all BIDS entities
-            // First, process TSV columns that need mapping (e.g., 'subject' -> 'sub')
-            BidsEntity.SHORT_ENTITY_MAPPING.each { csvColumn, entityName ->
+            // Extract all BIDS entities (standard, derivative, and custom columns)
+            headers.each { String csvColumn ->
+                if (!csvColumn || NON_ENTITY_COLUMNS.contains(csvColumn)) {
+                    return
+                }
+
                 def value = getValue(values, csvColumn)
                 if (value && value != 'NA') {
-                    // Strip entity prefix (e.g., "sub-Sub103" -> "Sub103")
-                    def cleanValue = stripEntityPrefix(value, entityName ?: csvColumn)
-                    log.info("Mapping TSV column '${csvColumn}' to entity '${entityName ?: csvColumn}' with value '${cleanValue}'")
-                    bidsFile.addEntity(entityName ?: csvColumn, cleanValue)
+                    if (BidsEntity.SHORT_ENTITY_MAPPING.containsKey(csvColumn)) {
+                        String shortName = BidsEntity.normalizeName(csvColumn)
+                        String cleanValue = stripEntityPrefix(value, shortName)
+                        log.debug("Mapping TSV column '${csvColumn}' to entity '${shortName}' with value '${cleanValue}'")
+                        bidsFile.addEntity(shortName, cleanValue)
+                    } else {
+                        String cleanValue = stripAnyEntityPrefix(value)
+                        log.debug("Mapping custom TSV column '${csvColumn}' with value '${cleanValue}'")
+                        bidsFile.addEntity(csvColumn, cleanValue)
+                    }
                 }
             }
-
-            // // Then, process columns that match entity names directly
-            // BidsEntity.SHORT_ENTITIES.each { entity ->
-            //     // Skip if already added from TSV mapping
-            //     if (!bidsFile.hasEntity(entity)) {
-            //         def value = getValue(values, entity)
-            //         if (value && value != 'NA') {
-            //             // Strip entity prefix (e.g., "run-01" -> "01")
-            //             def cleanValue = stripEntityPrefix(value, entity)
-            //             bidsFile.addEntity(entity, cleanValue)
-            //         }
-            //     }
-            // }
 
             // Add metadata
             def dataType = getValue(values, 'datatype')
@@ -152,6 +154,11 @@ class BidsCsvParser {
             def extension = getValue(values, 'extension')
             if (extension && extension != 'NA') {
                 bidsFile.addMetadata('extension', extension)
+            }
+
+            def jsonPath = getValue(values, 'json_path')
+            if (jsonPath && jsonPath != 'NA') {
+                bidsFile.addAssociatedFile(jsonPath)
             }
 
             return bidsFile
@@ -204,6 +211,26 @@ class BidsCsvParser {
     }
 
     /**
+     * Strip any BIDS {@code <key>-} prefix from a custom entity value.
+     *
+     * @param value Raw entity token from TSV (e.g., {@code "bp-head"})
+     * @return Cleaned label without prefix (e.g., {@code "head"})
+     */
+    private String stripAnyEntityPrefix(String value) {
+        if (!value || value == 'NA') {
+            return value
+        }
+        int sep = value.indexOf('-')
+        if (sep > 0 && sep < value.length() - 1) {
+            String keyPart = value.substring(0, sep)
+            if (keyPart ==~ /^[a-zA-Z0-9]+$/) {
+                return value.substring(sep + 1)
+            }
+        }
+        return value
+    }
+
+    /**
      * Get value from parsed row by header name
      *
      * @param values Parsed row values
@@ -227,10 +254,16 @@ class BidsCsvParser {
     Map<String, String> getEntities(List<String> values) {
         Map<String, String> entities = [:]
 
-        BidsEntity.SHORT_ENTITIES.each { entity ->
-            def value = getValue(values, entity)
+        headers?.eachWithIndex { String header, int idx ->
+            if (!header || NON_ENTITY_COLUMNS.contains(header) || idx >= values.size()) {
+                return
+            }
+            def value = values[idx]
             if (value && value != 'NA') {
-                entities[entity] = value
+                String entityKey = BidsEntity.SHORT_ENTITY_MAPPING.containsKey(header)
+                    ? BidsEntity.normalizeName(header)
+                    : header
+                entities[entityKey] = value
             }
         }
 

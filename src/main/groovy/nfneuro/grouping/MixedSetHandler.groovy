@@ -50,6 +50,10 @@ class MixedSetHandler extends BaseSetHandler {
             BidsLogger.logProgress(logGroup(), "No group name found for file: ${file.path}")
             return
         }
+        if (!ordering) {
+            BidsLogger.logProgress(logGroup(), "Skipping file without sequence ordering: ${file.path}")
+            return
+        }
 
         String configKey = index.configKey
         String fileSuffix = index.fileSuffix
@@ -99,6 +103,10 @@ class MixedSetHandler extends BaseSetHandler {
             Map config,
             List<String> loopOverEntities,
             Map<String, Map<String, String>> suffixMapping) {
+        if (!sets || sets.isEmpty()) {
+            return []
+        }
+
         // Create channel data
         def channelData = new BidsChannelData()
 
@@ -113,22 +121,38 @@ class MixedSetHandler extends BaseSetHandler {
             // Get parts configuration using config key
             def suffixConfig = config.get(configKey) as Map
             def partsConfig = suffixConfig ? getSetConfig(suffixConfig)?.parts as List<String> : null
+            List<BidsFile> relatedFiles = allFiles.get(fileSuffix, [])
 
-            def groupMap = setData.files.collectEntries { groupName, items ->
+            Map groupMap = [:]
+            setData.files.each { groupName, items ->
                 List<BidsFile> files = items.collect { it.file }
-                def nestedMap = nestedMapForFiles(datasetRoot, files, allFiles.get(fileSuffix, []))
+                if (!files.any { it.isPrimaryFile() }) {
+                    BidsLogger.logProgress(logGroup(), "Skipping sidecar-only mixed group '${groupName}' for ${configKey}")
+                    return
+                }
+
+                def nestedMap = nestedMapForFiles(datasetRoot, files, relatedFiles)
 
                 // Apply parts grouping if configured
                 if (partsConfig) {
-                    nestedMap = applyPartsGrouping(nestedMap, partsConfig, allFiles.get(fileSuffix, []))
+                    nestedMap = applyPartsGrouping(nestedMap, partsConfig, relatedFiles, datasetRoot)
                 }
 
-                [groupName, nestedMap]
+                groupMap[groupName] = nestedMap
             }
-            channelData.addSuffixData(configKey, groupMap)
 
-            // Get all related files for this file suffix
-            List<BidsFile> relatedFiles = allFiles.get(fileSuffix, [])
+            if (groupMap.isEmpty()) {
+                BidsLogger.logProgress(logGroup(), "Skipping sidecar-only mixed set for config key: ${configKey}")
+                return
+            }
+
+            List<String> required = (suffixConfig?.required ?: getSetConfig(suffixConfig)?.required) as List<String>
+            if (required && required.any { !groupMap.containsKey(it) }) {
+                BidsLogger.logProgress(logGroup(), "Config key ${configKey} missing required primary groups, filtering out")
+                return
+            }
+
+            channelData.addSuffixData(configKey, groupMap)
 
             // Add all file paths (with relative paths)
             relatedFiles.each { file ->
@@ -144,7 +168,11 @@ class MixedSetHandler extends BaseSetHandler {
             }
         }
 
-        BidsLogger.logProgress(logGroup(), "Mixed set emitted with ${sets.size()} suffixes")
+        if (channelData.isEmpty()) {
+            return []
+        }
+
+        BidsLogger.logProgress(logGroup(), "Mixed set emitted with ${channelData.getSuffixes().size()} suffixes")
 
         return [channelData]
     }

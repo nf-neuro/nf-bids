@@ -13,20 +13,19 @@ compatibility details.
 [[prerequisites]]
 == Prerequisites
 
-`Channel.fromBIDS` invokes the bundled `libBIDS.sh` ({libbids-sh-version}) library at runtime, which requires the following tools on `PATH`:
+`Channel.fromBIDS` invokes the bundled `libBIDS.sh` ({libbids-sh-version}) library at runtime, which requires the following on `PATH`:
 
 * *Bash* (≥ 4.3)
-* *https://jqlang.org/[`jq`]* — required by `libBIDS.sh` on every parse (if `jq` is missing, `Channel.fromBIDS()` fails with `Error: jq is required for custom entity support`).
+* *https://jqlang.org/[`jq`]* _(optional)_ — only required if using an external `libBIDS.sh` directory that contains `custom/*.json` entity definitions (not required for standard `Channel.fromBIDS()` usage with `libBIDS.sh` {libbids-sh-version}).
 
-Verify both tools before running a workflow:
+Verify Bash before running a workflow:
 
 [source,bash]
 ----
 bash --version
-jq --version
 ----
 
-Install `jq` with your system package manager if needed:
+If you use custom entity `.json` files, install `jq` with your system package manager:
 
 * Debian / Ubuntu (including WSL): `sudo apt-get install jq`
 * macOS (Homebrew): `brew install jq`

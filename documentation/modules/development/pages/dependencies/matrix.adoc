@@ -49,20 +49,14 @@ No Java source files exist; all production code is compiled Groovy.
 | {libbids-sh-version}
 | External bash library that walks the BIDS directory tree and emits a structured TSV.
 It is the only BIDS-file-inventory mechanism in the plugin; no Java-side directory scanning occurs.
-Bundled as a git submodule and included in the plugin ZIP via `fileTree('libBIDS.sh') { include '*.sh' }`.
+Bundled as a git submodule and included in the plugin ZIP via `fileTree('libBIDS.sh') { include 'libBIDS.sh' }`.
 | `.gitmodules` (submodule URL), `build.gradle` (bundling), xref:development:dependencies/libbids-sh.adoc[The libBIDS.sh Dependency]
 
 | *Bash*
-| ≥ 4.x (for `set -euo pipefail` and `source`)
+| ≥ 4.3 (for associative arrays, namerefs, `set -euo pipefail`, and `source`)
 | Required at runtime on every machine where the plugin executes.
 `LibBidsShWrapper` invokes bash as `['bash', '-c', ...]`; the `libBIDSsh_parse_bids_to_table` function requires bash 4 associative arrays.
 | `LibBidsShWrapper.groovy`: `buildParseCommand()`
-
-| *jq*
-| Any recent version on `PATH`
-| Required at runtime by `libBIDS.sh` ({libbids-sh-version}).
-`_libBIDSsh_load_custom_entities()` checks for `jq` during every `libBIDSsh_parse_bids_to_table` call; if `jq` is missing, `Channel.fromBIDS()` fails with `Error: jq is required for custom entity support`.
-| `libBIDS.sh/libBIDS.sh`: `_libBIDSsh_load_custom_entities()`
 |===
 
 == Build Dependencies
@@ -134,6 +128,12 @@ Run separately with `nf-test test validation/`.
 |===
 | Dependency | Version | Purpose | Where verified
 
+| *jq*
+| Optional (any recent version on `PATH`)
+| Only required by `libBIDS.sh` ({libbids-sh-version}) when custom entity `.json` files exist alongside an external `libBIDS.sh` directory.
+Standard `Channel.fromBIDS()` parsing and JSON sidecar unpacking (parsed in Groovy) do not require `jq`.
+| `libBIDS.sh/libBIDS.sh`: `_libBIDSsh_load_custom_entities()`
+
 | *BIDS Validator*
 | Not implemented (v1.1)
 | `BidsValidator.groovy` exists as a stub.
@@ -170,16 +170,16 @@ When implemented, this will invoke `bids-validator` (likely via Docker) before p
 | Runtime
 
 | libBIDS.sh
-| v3.0
+| {libbids-sh-version}
 | Runtime
 
 | Bash
-| 4.x
+| 4.3+
 | Runtime
 
 | jq
 | any
-| Runtime
+| Runtime (optional)
 
 | Gradle Wrapper
 | 8.14
