@@ -390,13 +390,13 @@ abstract class BaseSetHandler {
             // Match pattern like "entity-123" or just "123"
             def matcher = (val as String) =~ /(\d+)$/
             if (matcher.find()) {
-                return matcher.group(1).toInteger()
+                return matcher.group(1).toBigInteger()
             }
             return null
         }
 
-        Integer numA = extractNumber(a)
-        Integer numB = extractNumber(b)
+        BigInteger numA = extractNumber(a)
+        BigInteger numB = extractNumber(b)
 
         // If both values have numeric components, compare numerically
         if (numA != null && numB != null) {

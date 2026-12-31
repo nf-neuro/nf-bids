@@ -163,4 +163,35 @@ class SequentialSetHandlerSpec extends Specification {
             'sub-01/anat/sub-01_echo-10_MEGRE.nii.gz'
         ]
     }
+
+    def 'sequential sets sort numeric labels exceeding 32-bit Integer range without overflow'() {
+        given: 'session labels larger than Integer.MAX_VALUE (e.g. timestamp/date labels)'
+        def handler = new SequentialSetHandler()
+        def root = '/bids'
+        def config = [
+            T1w: [
+                sequential_set: [
+                    by_entity: 'session'
+                ]
+            ]
+        ]
+        def mapping = SuffixMapper.suffixMapping(config)
+
+        def files = [
+            mk('/bids/sub-01/ses-202612311200/anat/sub-01_ses-202612311200_T1w.nii.gz', 'T1w', [sub: '01', ses: '202612311200']),
+            mk('/bids/sub-01/ses-202612310900/anat/sub-01_ses-202612310900_T1w.nii.gz', 'T1w', [sub: '01', ses: '202612310900']),
+            mk('/bids/sub-01/ses-9999999999/anat/sub-01_ses-9999999999_T1w.nii.gz', 'T1w', [sub: '01', ses: '9999999999'])
+        ]
+
+        when:
+        def results = drain(handler.process(root, files, config, ['subject'], mapping))
+
+        then: 'labels are sorted numerically via BigInteger without overflow or lexicographic inversion'
+        results.size() == 1
+        (results[0].getSuffixData('T1w') as Map).nii == [
+            'sub-01/ses-9999999999/anat/sub-01_ses-9999999999_T1w.nii.gz',
+            'sub-01/ses-202612310900/anat/sub-01_ses-202612310900_T1w.nii.gz',
+            'sub-01/ses-202612311200/anat/sub-01_ses-202612311200_T1w.nii.gz'
+        ]
+    }
 }
