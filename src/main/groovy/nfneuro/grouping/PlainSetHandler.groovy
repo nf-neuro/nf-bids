@@ -110,8 +110,12 @@ class PlainSetHandler extends BaseSetHandler {
                 channelData.addSuffixData(configKey, nestedDataMap)
 
                 // Add sidecar file paths for this primary file only
+                if (file.sidecarPath) {
+                    channelData.addFilePath(new BidsFile(file.sidecarPath).relativeTo(datasetRoot))
+                }
                 relatedFiles.each { relatedFile ->
-                    if (relatedFile.getBasename() == file.getBasename()) {
+                    if (relatedFile.getBasename() == file.getBasename() &&
+                        relatedFile.getParentDir() == file.getParentDir()) {
                         channelData.addFilePath(relatedFile.relativeTo(datasetRoot))
                     }
                 }
@@ -158,14 +162,20 @@ class PlainSetHandler extends BaseSetHandler {
             List<String> allowedExts = null) {
 
         def baseName = primaryFile.getBasename()
+        String primaryDir = primaryFile.getParentDir()
         def nestedMap = [:]
 
         BidsLogger.logProgress(logGroup(), "Building nested data map for primary file: ${primaryFile.path}")
 
-        // Find all files with the same base name
+        // Include resolved JSON sidecar (e.g. via BIDS Inheritance Principle)
+        if (primaryFile.sidecarPath) {
+            nestedMap['json'] = new BidsFile(primaryFile.sidecarPath).relativeTo(datasetRoot)
+        }
+
+        // Find all sibling files with the same base name in the same directory
         allFiles.each { file ->
             BidsLogger.logProgress(logGroup(), "  ├─ Checking associated file: ${file.path}")
-            if (file.getBasename() == baseName) {
+            if (file.getBasename() == baseName && file.getParentDir() == primaryDir) {
                 String extensionType = file.getExtensionType()
                 // When allowedExts is specified, only include json plus explicitly listed types.
                 // When allowedExts is null (option not set) include everything (backward-compat).

@@ -1,0 +1,149 @@
+nextflow_workflow {
+
+    name "BIDS JSON Inheritance Principle Test"
+    script "./test_bids_inheritance.nf"
+    workflow "test_bids_inheritance"
+
+    test("ds001 - root-level inherited JSON sidecar resolved as Path by default") {
+        when {
+            params {
+                bids_dir             = "${baseDir}/test/data/bids-examples/ds001"
+                config               = "${baseDir}/test/configs/config_bold.yaml"
+                libbids_sh           = "${baseDir}/libBIDS.sh/libBIDS.sh"
+                unpack_json_sidecar  = false
+                use_bids_inheritance = true
+            }
+        }
+        then {
+            assert workflow.success
+            def results = workflow.out.test_results.collect()
+            assert results.size() > 0
+
+            def item = results.find { it.containsKey('bold') }
+            assert item != null
+            assert !(item.bold.json instanceof Map)
+            assert item.bold.json.toString().endsWith('ds001/task-balloonanalogrisktask_bold.json')
+        }
+    }
+
+    test("ds001 - root-level inherited JSON sidecar unpacked as Map") {
+        when {
+            params {
+                bids_dir             = "${baseDir}/test/data/bids-examples/ds001"
+                config               = "${baseDir}/test/configs/config_bold.yaml"
+                libbids_sh           = "${baseDir}/libBIDS.sh/libBIDS.sh"
+                unpack_json_sidecar  = true
+                use_bids_inheritance = true
+            }
+        }
+        then {
+            assert workflow.success
+            def results = workflow.out.test_results.collect()
+            assert results.size() > 0
+
+            def item = results.find { it.containsKey('bold') }
+            assert item != null
+            assert item.bold.json instanceof Map
+            assert item.bold.json.RepetitionTime == 2.0
+            assert item.bold.json.TaskName == 'balloon analog risk task'
+        }
+    }
+
+    test("qmri_vfa - root and leaf sidecars merged when unpack_json_sidecar is true") {
+        when {
+            params {
+                bids_dir             = "${baseDir}/test/data/bids-examples/qmri_vfa"
+                config               = "${baseDir}/test/configs/config_vfa.yaml"
+                libbids_sh           = "${baseDir}/libBIDS.sh/libBIDS.sh"
+                unpack_json_sidecar  = true
+                use_bids_inheritance = true
+            }
+        }
+        then {
+            assert workflow.success
+            def results = workflow.out.test_results.collect()
+            assert results.size() == 1
+
+            def vfaJson = results[0].VFA.json
+            assert vfaJson instanceof List
+            assert vfaJson.size() == 2
+
+            // Both entries inherit root VFA.json keys and keep their own FlipAngle
+            assert vfaJson[0] instanceof Map
+            assert vfaJson[0].Manufacturer == 'Siemens'
+            assert vfaJson[0].MagneticFieldStrength == 3
+            assert vfaJson[0].PulseSequenceType == 'SPGR'
+            assert vfaJson[0].FlipAngle == 3
+
+            assert vfaJson[1] instanceof Map
+            assert vfaJson[1].Manufacturer == 'Siemens'
+            assert vfaJson[1].MagneticFieldStrength == 3
+            assert vfaJson[1].FlipAngle == 20
+        }
+    }
+
+    test("qmri_mp2rage - root keys merged with leaf overrides and derivative isolation") {
+        when {
+            params {
+                bids_dir             = "${baseDir}/test/data/bids-examples/qmri_mp2rage"
+                config               = "${baseDir}/test/configs/config_mp2rage.yaml"
+                libbids_sh           = "${baseDir}/libBIDS.sh/libBIDS.sh"
+                unpack_json_sidecar  = true
+                use_bids_inheritance = true
+            }
+        }
+        then {
+            assert workflow.success
+            def results = workflow.out.test_results.collect()
+            assert results.size() == 2
+
+            // MP2RAGE inherits MagneticFieldStrength/NumberShots from root MP2RAGE.json,
+            // while inv-2 overrides FlipAngle from 5 -> 7.
+            def mp2Json = results[0].MP2RAGE.json
+            assert mp2Json instanceof List
+            assert mp2Json.size() == 2
+            assert mp2Json[0].MagneticFieldStrength == 7
+            assert mp2Json[0].NumberShots == 159
+            assert mp2Json[0].FlipAngle == 5
+            assert mp2Json[0].InversionTime == 0.8
+
+            assert mp2Json[1].MagneticFieldStrength == 7
+            assert mp2Json[1].NumberShots == 159
+            assert mp2Json[1].FlipAngle == 7
+            assert mp2Json[1].InversionTime == 2.7
+
+            // Raw UNIT1 must not steal derivative UNIT1.json
+            def rawItem = results.find { !it.UNIT1.nii.toString().contains('derivatives') }
+            def derivItem = results.find { it.UNIT1.nii.toString().contains('derivatives') }
+            assert rawItem != null
+            assert !rawItem.UNIT1.containsKey('json')
+            assert derivItem != null
+            assert derivItem.UNIT1.json instanceof Map
+            assert derivItem.UNIT1.json.EstimationSoftwareName == 'pymp2rage'
+        }
+    }
+
+    test("qmri_vfa - use_bids_inheritance false opts out of root sidecar merging") {
+        when {
+            params {
+                bids_dir             = "${baseDir}/test/data/bids-examples/qmri_vfa"
+                config               = "${baseDir}/test/configs/config_vfa.yaml"
+                libbids_sh           = "${baseDir}/libBIDS.sh/libBIDS.sh"
+                unpack_json_sidecar  = true
+                use_bids_inheritance = false
+            }
+        }
+        then {
+            assert workflow.success
+            def results = workflow.out.test_results.collect()
+            assert results.size() == 1
+
+            def vfaJson = results[0].VFA.json
+            assert vfaJson instanceof List
+            assert vfaJson.size() == 2
+            assert vfaJson[0].FlipAngle == 3
+            assert !vfaJson[0].containsKey('Manufacturer')
+            assert !vfaJson[0].containsKey('MagneticFieldStrength')
+        }
+    }
+}

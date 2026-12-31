@@ -187,7 +187,7 @@ Each channel item is a single `Map` with:
 
 All file paths are `java.nio.file.Path` objects with absolute paths, ready for
 Nextflow `path` process inputs and cloud storage URIs.
-When `unpack_json_sidecar: true` is provided, `.json` sidecars are emitted as parsed maps instead of paths.
+When `unpack_json_sidecar: true` is provided, `.json` sidecars are emitted as parsed maps instead of paths (merging the full root-to-leaf BIDS inheritance chain when `use_bids_inheritance` is `true`, the default).
 
 === Legacy format (opt-in via `flatten_output: false`)
 

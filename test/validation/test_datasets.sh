@@ -178,6 +178,7 @@ BIDS_SUITES=(
     "test/validation/comparison_named_sets.nf.test"
     "test/validation/comparison_sequential_sets.nf.test"
     "test/validation/comparison_mixed_sets.nf.test"
+    "test/validation/test_bids_inheritance.nf.test"
 )
 
 EXTRA_SUITES=(

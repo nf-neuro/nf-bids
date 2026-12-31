@@ -49,16 +49,46 @@ class BidsParser {
      * @reference libbids_sh_parse process:
      *            https://github.com/agahkarakuzu/bids2nf/blob/main/modules/parsers/lib_bids_sh_parser.nf#L1-L28
      */
-    BidsDataset parseToDataset(String bidsDir, String libBidsShPath = null, Boolean bidsignore = true, Boolean defaultIgnores = true) {
+    BidsDataset parseToDataset(
+        String bidsDir,
+        String libBidsShPath = null,
+        Boolean bidsignore = true,
+        Boolean defaultIgnores = true,
+        Boolean bidsInheritance = true,
+        Boolean resolveSidecarChains = false
+    ) {
         BidsLogger.logProgress("nf-bids-parser", "Parsing BIDS dataset: ${bidsDir}")
 
         // Execute libBIDS.sh wrapper and clean up the temporary TSV once parsed
-        def tableFile = libBidsWrapper.parseBidsToTable(bidsDir, libBidsShPath, bidsignore, defaultIgnores)
+        def tableFile = libBidsWrapper.parseBidsToTable(
+            bidsDir, libBidsShPath, bidsignore, defaultIgnores, bidsInheritance
+        )
         List<BidsFile> bidsFiles
         try {
             bidsFiles = csvParser.parse(tableFile)
         } finally {
             tableFile?.delete()
+        }
+
+        // Resolve full root-to-leaf inheritance chains when needed (e.g. unpack_json_sidecar)
+        if (bidsInheritance && resolveSidecarChains) {
+            List<String> primaryPaths = bidsFiles
+                .findAll { BidsFile f -> f.isPrimaryFile() }
+                .collect { BidsFile f -> f.path }
+            if (!primaryPaths.isEmpty()) {
+                Map<String, List<String>> chains = libBidsWrapper.resolveInheritedSidecars(
+                    bidsDir, primaryPaths, libBidsShPath
+                )
+                bidsFiles.each { BidsFile f ->
+                    List<String> chain = chains[f.path]
+                    if (chain) {
+                        f.inheritedSidecars = chain
+                        if (!f.sidecarPath) {
+                            f.addAssociatedFile(chain[-1])
+                        }
+                    }
+                }
+            }
         }
 
         // Create BidsDataset
