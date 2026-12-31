@@ -23,8 +23,8 @@ A Nextflow plugin that provides:
 
 ### Prerequisites
 
-- Bash (for [libBIDS.sh](https://github.com/CoBrALab/libBIDS.sh) integration)
-- [`jq`](https://jqlang.org/) (required by [libBIDS.sh](https://github.com/CoBrALab/libBIDS.sh))
+- Bash ≥ 4.3 (for [libBIDS.sh](https://github.com/CoBrALab/libBIDS.sh) integration)
+- [`jq`](https://jqlang.org/) *(optional)* — only required if supplying custom entity `.json` files alongside an external [libBIDS.sh](https://github.com/CoBrALab/libBIDS.sh)
 
 ### Installation
 

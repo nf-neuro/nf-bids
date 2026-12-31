@@ -31,15 +31,15 @@ cd nf-bids/
 - Java 11 or later
 - [Nextflow 23.10.0](https://nextflow.io) or later
 - Gradle 8.14 (included via wrapper)
-- Bash (for [libBIDS.sh](https://github.com/CoBrALab/libBIDS.sh))
-- [`jq`](https://jqlang.org/) (required by [libBIDS.sh](https://github.com/CoBrALab/libBIDS.sh))
+- Bash ≥ 4.3 (for [libBIDS.sh](https://github.com/CoBrALab/libBIDS.sh))
+- [`jq`](https://jqlang.org/) *(optional, only required for custom entity `.json` files with [libBIDS.sh](https://github.com/CoBrALab/libBIDS.sh))*
 
 **Verify setup**:
 ```bash
 java -version
 nextflow -version
 ./gradlew --version
-jq --version
+bash --version
 ```
 
 ### 3. Build and Test
